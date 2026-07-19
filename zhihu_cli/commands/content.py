@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterator
 from contextlib import contextmanager
 
 import click
@@ -414,6 +415,91 @@ def feeds(limit: int, comment_limit: int):
                 else:
                     console.print("    [dim]No comments[/dim]")
 
+        console.print()
+
+
+def _iter_activities(items: list) -> Iterator[dict]:
+    """Flatten a moments page into individual activity items.
+
+    Zhihu folds several activities by the same person into a
+    ``feed_group`` whose own ``target`` is ``null`` and whose real items
+    live in its ``list`` field. Dropping the group would silently hide
+    those items, so expand it into its members; yield every other item
+    (``feed``, ``feed_advert``) untouched.
+    """
+    for item in items:
+        if item.get("type") == "feed_group":
+            yield from item.get("list", []) or []
+        else:
+            yield item
+
+
+@click.command()
+@click.option("-l", "--limit", default=10, help="Number of activities to show", show_default=True)
+@click.option("-t", "--type", "type_filter", default=None,
+              type=click.Choice(["answer", "article", "pin", "question"]),
+              help="Only show this target type")
+@click.option("--ads/--no-ads", default=False, help="Include ad items", show_default=True)
+@click.option("--json", "as_json", is_flag=True, help="Output raw JSON")
+def follow(limit: int, type_filter: str | None, ads: bool, as_json: bool):
+    """Show your 关注 activity feed (关注动态 — the /follow timeline)."""
+    max_pages = 20  # safety cap on how many pages we walk to fill --limit
+
+    with _get_client() as client:
+        collected: list = []
+        after_url: str | None = None
+        try:
+            for _ in range(max_pages):
+                page = client.get_moments(limit=max(limit, 10), after_url=after_url)
+                for item in _iter_activities(page.get("data", [])):
+                    # Envelope type: "feed" is a real activity; "feed_advert" an ad.
+                    if not ads and item.get("type") != "feed":
+                        continue
+                    target = item.get("target", {}) or {}
+                    if type_filter and target.get("type") != type_filter:
+                        continue
+                    collected.append(item)
+                    if len(collected) >= limit:
+                        break
+
+                paging = page.get("paging", {}) or {}
+                after_url = paging.get("next")
+                if len(collected) >= limit or paging.get("is_end", True) or not after_url:
+                    break
+        except Exception as e:
+            print_error(f"Failed to fetch 关注 feed: {e}")
+            sys.exit(1)
+
+        collected = collected[:limit]
+
+        if as_json:
+            click.echo(json.dumps({"data": collected}, indent=2, ensure_ascii=False))
+            return
+
+        if not collected:
+            print_info("关注 feed is empty")
+            return
+
+        table = make_table(" 关注 Feed ")
+        table.add_column("Activity", width=22)
+        table.add_column("Type", width=8)
+        table.add_column("Title / Excerpt", ratio=1)
+        table.add_column("ID", style="dim", min_width=12)
+
+        for item in collected:
+            target = item.get("target", {}) or {}
+            item_type = target.get("type", "—")
+            item_id = str(target.get("id", "—"))
+            action = strip_html(item.get("action_text", "—"))
+            title = strip_html(
+                target.get("title", "")
+                or target.get("question", {}).get("title", "")
+                or target.get("excerpt", "—")
+            )
+            table.add_row(action, item_type, title, item_id)
+
+        console.print()
+        console.print(table)
         console.print()
 
 

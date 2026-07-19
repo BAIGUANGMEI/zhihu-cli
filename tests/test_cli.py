@@ -51,7 +51,7 @@ class TestCliGroup:
         expected = [
             "login", "logout", "status", "whoami",
             "search", "hot", "question", "answer", "answers",
-            "feed", "topic",
+            "feed", "feeds", "follow", "topic",
             "user", "user-answers", "user-articles",
             "followers", "following",
             "vote", "follow-question",
@@ -178,6 +178,65 @@ class TestHotCommand:
         mc = _make_mock_client(get_hot_list=mock_hot_list)
         with patch(_CLIENT_PATCH, return_value=mc):
             result = runner.invoke(cli, ["hot", "--json"])
+            assert result.exit_code == 0
+            data = json.loads(result.output)
+            assert "data" in data
+
+
+class TestFollowCommand:
+    _MOMENTS = {
+        "data": [
+            {"type": "feed", "action_text": "A 赞同了回答",
+             "target": {"type": "answer", "id": 111,
+                        "question": {"title": "Q one"},
+                        "author": {"name": "AuthorA"}}},
+            {"type": "feed_advert", "action_text": "",
+             "target": {"type": "feed_advert", "id": 999}},
+            # A fold: its own target is null, real items live in `list`.
+            {"type": "feed_group", "target": None, "list": [
+                {"type": "feed", "action_text": "B 发布了文章",
+                 "target": {"type": "article", "id": 222, "title": "Art two",
+                            "author": {"name": "AuthorB"}}},
+                {"type": "feed", "action_text": "B 赞同了回答",
+                 "target": {"type": "answer", "id": 333,
+                            "question": {"title": "Q three"},
+                            "author": {"name": "AuthorC"}}},
+            ]},
+        ],
+        "paging": {"is_end": True, "next": None},
+    }
+
+    def test_follow_displays_table(self, runner, saved_cookies):
+        mc = _make_mock_client(get_moments=self._MOMENTS)
+        with patch(_CLIENT_PATCH, return_value=mc):
+            result = runner.invoke(cli, ["follow", "--limit", "5"])
+            assert result.exit_code == 0
+            assert "Q one" in result.output
+            # ads dropped by default
+            assert "999" not in result.output
+
+    def test_follow_expands_feed_group(self, runner, saved_cookies):
+        # Items folded inside a feed_group must not be dropped.
+        mc = _make_mock_client(get_moments=self._MOMENTS)
+        with patch(_CLIENT_PATCH, return_value=mc):
+            result = runner.invoke(cli, ["follow", "--json"])
+            data = json.loads(result.output)
+            ids = {str(it["target"]["id"]) for it in data["data"]}
+            assert {"111", "222", "333"} <= ids
+            assert "999" not in ids  # ad still excluded
+
+    def test_follow_type_filter(self, runner, saved_cookies):
+        mc = _make_mock_client(get_moments=self._MOMENTS)
+        with patch(_CLIENT_PATCH, return_value=mc):
+            result = runner.invoke(cli, ["follow", "--type", "article"])
+            assert result.exit_code == 0
+            assert "Art two" in result.output
+            assert "Q one" not in result.output
+
+    def test_follow_json(self, runner, saved_cookies):
+        mc = _make_mock_client(get_moments=self._MOMENTS)
+        with patch(_CLIENT_PATCH, return_value=mc):
+            result = runner.invoke(cli, ["follow", "--json"])
             assert result.exit_code == 0
             data = json.loads(result.output)
             assert "data" in data

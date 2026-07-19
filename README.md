@@ -17,6 +17,7 @@
 - **发布** — 发布提问、发布想法、发布文章（图文混合，富文本支持）
 - **用户** — 查看用户资料、回答、文章、关注/粉丝
 - **推荐** — 获取首页推荐内容（`feed` 显示列表，`feeds` 显示内容+评论）
+- **关注** — 查看关注动态（`follow`，即网页版 `/follow` 时间线；自动展开被折叠的 `feed_group`、过滤广告，支持 `--type` 按类型筛选、`--limit` 自动翻页）
 - **话题** — 查看话题详情及热门问题
 - **互动** — 赞同/取消赞同回答，关注/取消关注问题
 - **收藏** — 查看收藏夹列表
@@ -32,7 +33,7 @@
 | Read       | search, hot, question, answer            | 搜索、热榜、问题详情、回答详情 |
 | Users      | user, user-answers, user-articles        | 查看资料、回答列表、文章列表   |
 | Social     | followers, following                     | 查看粉丝、关注列表             |
-| Feed       | feed, feeds, topic                      | 推荐 Feed、推荐+评论、话题详情 |
+| Feed       | feed, feeds, follow, topic              | 推荐 Feed、推荐+评论、关注动态、话题详情 |
 | Interact   | vote, follow-question                    | 赞同回答、关注问题             |
 | Create     | ask, pin, article                        | 发布提问、发布想法、发布文章（图文混合，富文本支持）     |
 | Delete     | delete-question, delete-pin, delete-article | 删除自己的提问、想法、文章（需确认，可 -y 跳过） |
@@ -169,6 +170,13 @@ zhihu feeds
 zhihu feeds -l 3          # 3 条推荐
 zhihu feeds -c 5          # 每条 5 条评论
 zhihu feeds -c 0          # 仅推荐内容，不带评论
+
+# 关注动态（/follow 时间线）
+zhihu follow                    # 最近 10 条，自动展开折叠、过滤广告
+zhihu follow -l 30              # 自动翻页凑够 30 条
+zhihu follow -t answer          # 只看关注的人的回答动态
+zhihu follow --ads              # 保留广告条目
+zhihu follow --json | jq        # 结构化输出
 
 # 话题
 zhihu topic <topic_id> --questions
