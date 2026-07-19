@@ -337,6 +337,42 @@ class TestGetFeed:
             assert "data" in result
 
 
+# ── get_moments ────────────────────────────────────────────────────────────────
+
+
+class TestGetMoments:
+    def test_first_page_calls_moments_api(self, client):
+        moments = {"data": [{"target": {"type": "answer"}}], "paging": {"is_end": True}}
+        with patch.object(
+            client._session, "get",
+            return_value=_make_response(200, json_data=moments),
+        ) as mock_get:
+            result = client.get_moments(limit=5)
+            assert isinstance(result, dict)
+            assert "data" in result
+            assert "api/v3/moments" in mock_get.call_args[0][0]
+            assert mock_get.call_args[1]["params"]["desktop"] == "true"
+
+    def test_after_url_fetched_directly(self, client):
+        next_url = "https://www.zhihu.com/api/v3/moments?after_id=42"
+        with patch.object(
+            client._session, "get",
+            return_value=_make_response(200, json_data={"data": []}),
+        ) as mock_get:
+            client.get_moments(after_url=next_url)
+            assert mock_get.call_args[0][0] == next_url
+            assert mock_get.call_args[1].get("params") is None
+
+    def test_wraps_list_result(self, client):
+        with patch.object(
+            client._session, "get",
+            return_value=_make_response(200, json_data=[{"target": {"type": "answer"}}]),
+        ):
+            result = client.get_moments()
+            assert isinstance(result, dict)
+            assert "data" in result
+
+
 # ── get_collections ────────────────────────────────────────────────────────────
 
 

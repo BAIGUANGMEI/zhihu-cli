@@ -23,6 +23,7 @@ from PIL import Image
 from .config import (
     DEFAULT_TIMEOUT,
     get_browser_headers,
+    ZHIHU_API_V3,
     ZHIHU_API_V4,
     ZHIHU_CONTENT_DRAFTS_URL,
     ZHIHU_CONTENT_PUBLISH_URL,
@@ -296,6 +297,36 @@ class ZhihuClient:
             "action": "down",
         }
         result = self._get(url, params=params)
+        if isinstance(result, dict):
+            return result
+        return {"data": result if isinstance(result, list) else []}
+
+    # ===== Moments (关注动态) =====
+
+    def get_moments(self, limit: int = 10,
+                    after_url: str | None = None) -> dict:
+        """Get the 关注 activity feed (the ``/follow`` timeline).
+
+        This is the aggregated stream of activity from the people you
+        follow, unlike :meth:`get_feed`, which returns the personalized
+        homepage recommendations.
+
+        Args:
+            limit: Number of items to request for the first page.
+            after_url: Absolute ``paging.next`` URL returned by a previous
+                page. When given, it is fetched directly to page forward;
+                otherwise the first page is requested.
+
+        Returns:
+            Dict with ``data`` (list of activity items) and ``paging``
+            (``is_end``, ``next``).
+        """
+        if after_url:
+            result = self._get(after_url)
+        else:
+            url = f"{ZHIHU_API_V3}/moments"
+            params = {"limit": limit, "desktop": "true"}
+            result = self._get(url, params=params)
         if isinstance(result, dict):
             return result
         return {"data": result if isinstance(result, list) else []}
