@@ -886,3 +886,20 @@ class ZhihuClient:
         url = f"{ZHIHU_API_V4}/notifications/v2/recent"
         params = {"limit": limit, "entry_name": entry_name, "offset": offset}
         return self._get(url, params=params)
+
+    def stream_media(self, url: str) -> bytes | None:
+        """Download binary media content (images, etc.) using the authenticated session.
+
+        Args:
+            url: The media URL to download.
+
+        Returns:
+            Raw bytes of the media content, or None on failure.
+        """
+        try:
+            resp = self._session.get(url, stream=True, timeout=DEFAULT_TIMEOUT)
+            resp.raise_for_status()
+            return resp.content
+        except Exception as e:
+            logger.warning("Failed to download media %s: %s", url, e)
+            return None
