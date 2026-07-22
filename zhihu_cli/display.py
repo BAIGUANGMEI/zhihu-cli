@@ -465,6 +465,6 @@ def print_html_content(html_content: str, *, indent: str = ""):
     renderables = html_to_rich(html_content)
     for item in renderables:
         if isinstance(item, Text) and indent:
-            console.print(item, highlight=False)
+            console.print(Text(indent + item.plain, style=item.style), highlight=False)
         else:
             console.print(item, highlight=False)

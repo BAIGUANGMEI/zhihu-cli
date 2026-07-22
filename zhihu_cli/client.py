@@ -63,6 +63,18 @@ class ZhihuClient:
         self._session.close()
         logger.info("Session closed.")
 
+    def stream_media(self, url: str) -> requests.Response:
+        """Stream a binary response (for images, etc.).
+
+        Args:
+            url: The media URL to download.
+
+        Returns:
+            A streaming ``requests.Response``. The caller must consume
+            ``response.content`` or iterate over ``response.iter_content()``.
+        """
+        return self._session.get(url, stream=True, timeout=DEFAULT_TIMEOUT)
+
     def _get(self, url: str, params: dict | None = None) -> Any:
         """Make a GET request and return JSON response."""
         try:
