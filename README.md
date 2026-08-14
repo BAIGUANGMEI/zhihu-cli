@@ -1,3 +1,5 @@
+
+
 # zhihu-cli
 
 [![PyPI version](https://img.shields.io/pypi/v/pyzhihu-cli?label=PyPI)](https://pypi.org/project/pyzhihu-cli/)
@@ -29,7 +31,7 @@
 | 分类       | 命令                                     | 说明                           |
 |------------|------------------------------------------|--------------------------------|
 | Auth       | login, logout, status, whoami            | 登录、退出、状态检查、查看资料 |
-| Read       | search, hot, question, answer            | 搜索、热榜、问题详情、回答详情 |
+| Read       | search, hot, question, answers, answer   | 搜索、热榜、问题详情、回答列表、回答详情 |
 | Users      | user, user-answers, user-articles        | 查看资料、回答列表、文章列表   |
 | Social     | followers, following                     | 查看粉丝、关注列表             |
 | Feed       | feed, feeds, topic                      | 推荐 Feed、推荐+评论、话题详情 |
