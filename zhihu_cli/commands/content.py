@@ -34,6 +34,12 @@ def _get_client():
         yield client
 
 
+def _limit_feed_data(results: dict, limit: int) -> list:
+    """Honor the CLI limit when the recommendation endpoint returns a full batch."""
+    data = results.get("data") or []
+    return data[: max(limit, 0)]
+
+
 @click.command()
 @click.argument("query")
 @click.option("-t", "--type", "search_type", default="general",
@@ -315,13 +321,15 @@ def feed(limit: int, as_json: bool):
     with _get_client() as client:
         try:
             results = client.get_feed(limit=limit)
-            data = results.get("data", [])
+            data = _limit_feed_data(results, limit)
         except Exception as e:
             print_error(f"Failed to fetch feed: {e}")
             sys.exit(1)
 
         if as_json:
-            click.echo(json.dumps(results, indent=2, ensure_ascii=False))
+            output = dict(results)
+            output["data"] = data
+            click.echo(json.dumps(output, indent=2, ensure_ascii=False))
             return
 
         if not data:
@@ -359,7 +367,7 @@ def feeds(limit: int, comment_limit: int):
     with _get_client() as client:
         try:
             results = client.get_feed(limit=limit)
-            data = results.get("data", [])
+            data = _limit_feed_data(results, limit)
         except Exception as e:
             print_error(f"Failed to fetch feed: {e}")
             sys.exit(1)
