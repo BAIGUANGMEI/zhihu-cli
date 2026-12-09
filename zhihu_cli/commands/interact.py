@@ -181,9 +181,14 @@ def notifications(limit: int, offset: int, as_json: bool):
 @click.option("-i", "--image", "images", multiple=True, help="Image file path (repeatable)")
 def ask(title: str, detail: str, topics: tuple[str, ...], images: tuple[str, ...]):
     """Post a new question (发布提问)."""
-    if not title.strip():
+    title = title.strip()
+    if not title:
         print_error("Title cannot be empty")
         sys.exit(1)
+    # 知乎要求提问标题以问号结尾，否则返回 400 MalformRequestException
+    if not title.endswith(("?", "？")):
+        print_hint("知乎要求提问标题以问号结尾，已自动补充「？」")
+        title += "？"
 
     with _get_client() as client:
         try:
@@ -196,7 +201,7 @@ def ask(title: str, detail: str, topics: tuple[str, ...], images: tuple[str, ...
                     image_infos.append(info)
 
             result = client.create_question(
-                title=title.strip(),
+                title=title,
                 detail=detail,
                 topic_ids=list(topics) if topics else None,
                 image_infos=image_infos,

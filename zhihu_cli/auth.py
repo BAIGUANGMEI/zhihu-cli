@@ -189,7 +189,8 @@ def _qrcode_login_api() -> str:
     # 403 PERMISSION_ERROR 常见原因：Cookie 不完整、缺少 x-xsrftoken、或请求头被拒（需与浏览器一致）
     scan_url = f"{ZHIHU_QRCODE_API}/{token}/scan_info"
     deadline = time.time() + 120  # 2 min
-    poll_interval = 0.15  # 约每 0.15 秒轮询，点完确认后更快得到结果
+    # 2 秒一次：过于频繁（如 0.15s）会被知乎风控判定为异常流量
+    poll_interval = 2.0
     # 轮询前确保有 _xsrf（与 x-xsrftoken 头一致），缺则补一次登录页
     if not session.cookies.get("_xsrf"):
         try:
@@ -250,6 +251,17 @@ def _qrcode_login_api() -> str:
                 _apply_cookies_from_scan_info(session, info, resp)
                 if session.cookies.get("z_c0"):
                     break
+            # 风控拦截（40352）不是临时网络错误，继续轮询只会加重风控，直接报错
+            error = info.get("error") if isinstance(info, dict) else None
+            if resp.status_code == 403 and (
+                (isinstance(error, dict) and error.get("code") == 40352)
+                or "/account/unhuman" in resp.text
+            ):
+                raise LoginError(
+                    "知乎风控拦截（40352）：当前网络的匿名请求被要求人机验证，"
+                    "扫码轮询无法完成。请在浏览器登录后使用 "
+                    "`zhihu login --cookie` 导入 Cookie。"
+                )
             resp.raise_for_status()
         except requests.RequestException:
             continue
