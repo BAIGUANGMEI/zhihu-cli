@@ -52,6 +52,9 @@
 # 推荐：使用 uv
 uv tool install pyzhihu-cli
 
+# 如需桌面端可见浏览器扫码登录（遇 40352 风控推荐，复用本机 Chrome / Edge）
+uv tool install "pyzhihu-cli[browser]"
+
 # 或使用 pipx
 pipx install pyzhihu-cli
 
@@ -59,7 +62,7 @@ pipx install pyzhihu-cli
 pip install -e .
 ```
 
-二维码登录使用知乎 API（`/api/v3/account/api/login/qrcode`），**无需安装 Playwright**，仅需本工具依赖的 `requests` 与 `qrcode`。
+终端二维码登录（`--qrcode`）使用知乎 API（`/api/v3/account/api/login/qrcode`），默认**无需安装 Playwright**；桌面端如遇知乎 `40352` 人机验证风控，可安装可选依赖 `pyzhihu-cli[browser]` 后使用 `zhihu login --browser` 打开可见 Chrome/Edge 窗口扫码登录。
 
 ## AI Agent Skill
 
@@ -77,10 +80,13 @@ clawhub install pyzhihu-cli
 
 ### 登录
 
-仅支持两种方式：**二维码扫码** 或 **手动粘贴 Cookie**。
+支持三种方式：**可见浏览器扫码（桌面推荐）**、**终端二维码扫码（无界面 / OpenClaw）** 或 **手动粘贴 Cookie**。
 
 ```bash
-# 二维码扫码登录（推荐）；二维码会保存为 ~/.zhihu-cli/login_qrcode.png，供 AI Agent 发送给用户扫码
+# 桌面可见浏览器扫码登录（需安装 pyzhihu-cli[browser]，复用本机 Chrome / Edge，遇 40352 风控推荐）
+zhihu login --browser
+
+# 终端二维码扫码登录；二维码会保存为 ~/.zhihu-cli/login_qrcode.png，供 AI Agent 发送给用户扫码
 zhihu login --qrcode
 
 # 手动粘贴 Cookie（至少包含 z_c0、_xsrf、d_c0）

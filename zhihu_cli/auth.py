@@ -258,8 +258,8 @@ def _qrcode_login_api() -> str:
             ):
                 raise LoginError(
                     "知乎风控拦截（40352）：当前网络的匿名请求被要求人机验证，"
-                    "扫码轮询无法完成。请在浏览器登录后使用 "
-                    "`zhihu login --cookie` 导入 Cookie。"
+                    "纯终端扫码轮询无法完成。桌面端请使用 `zhihu login --browser` "
+                    "打开可见浏览器扫码，无界面环境请使用 `zhihu login --cookie` 导入 Cookie。"
                 )
             resp.raise_for_status()
         except requests.RequestException:
@@ -345,6 +345,99 @@ def _display_qr_text_in_terminal(qr_text: str) -> bool:
         return True
     except Exception:
         return False
+
+
+BROWSER_CHANNELS: tuple[str | None, ...] = ("chrome", "msedge", None)
+
+
+def _launch_visible_browser(playwright, channel: str | None = None):
+    """Launch a visible Chromium-family browser using system Chrome/Edge or bundled Chromium."""
+    candidates: tuple[str | None, ...] = (channel,) if channel else BROWSER_CHANNELS
+    last_error: Exception | None = None
+    for candidate in candidates:
+        kwargs: dict = {"headless": False}
+        if candidate:
+            kwargs["channel"] = candidate
+        try:
+            browser = playwright.chromium.launch(**kwargs)
+            return browser, (candidate or "chromium")
+        except Exception as exc:
+            last_error = exc
+            logger.debug("Failed to launch browser channel %r: %s", candidate, exc)
+
+    raise LoginError(
+        "无法启动可见浏览器（已尝试 Chrome / Edge / Playwright Chromium）。"
+        "请确认本机已安装 Chrome 或 Edge，或执行 `playwright install chromium`。"
+        + (f" 最后错误：{last_error}" if last_error else "")
+    )
+
+
+def browser_login(
+    timeout: int = 180,
+    *,
+    channel: str | None = None,
+    poll_interval: float = 1.0,
+) -> str:
+    """Open a visible browser window to Zhihu signin for QR login and save cookies.
+
+    Requires optional dependency ``playwright`` (``pip install "pyzhihu-cli[browser]"``).
+    The user scans the QR code (and completes any human verification if prompted)
+    directly in the visible browser window.
+    """
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise LoginError(
+            "未安装浏览器登录依赖 playwright。请先执行：\n"
+            '  uv tool install --upgrade "pyzhihu-cli[browser]"\n'
+            '  或 pip install "pyzhihu-cli[browser]"'
+        ) from exc
+
+    cookie_dict: dict[str, str] = {}
+    with sync_playwright() as p:
+        browser, used_channel = _launch_visible_browser(p, channel=channel)
+        try:
+            context = browser.new_context()
+            page = context.new_page()
+            print_info(f"已启动浏览器（{used_channel}），正在打开知乎登录页…")
+            page.goto(ZHIHU_LOGIN_URL, wait_until="domcontentloaded", timeout=30_000)
+            print_info(
+                "请在弹出的浏览器窗口中用知乎 App 扫码登录"
+                "（如触发人机验证请直接在窗口中完成）…"
+            )
+
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                if page.is_closed():
+                    raise LoginError("浏览器窗口已关闭，登录已取消")
+
+                raw_cookies = context.cookies([ZHIHU_BASE_URL])
+                current = {
+                    c["name"]: c["value"]
+                    for c in raw_cookies
+                    if c.get("name") and c.get("value")
+                }
+                if _has_required_cookies(current):
+                    cookie_dict = current
+                    break
+                if "z_c0" in current:
+                    merged = _fetch_missing_cookies(current)
+                    if _has_required_cookies(merged):
+                        cookie_dict = merged
+                        break
+                time.sleep(poll_interval)
+        finally:
+            try:
+                browser.close()
+            except Exception:
+                pass
+
+    if not _has_required_cookies(cookie_dict):
+        raise LoginError(f"浏览器扫码登录超时（{timeout} 秒），请重试")
+
+    cookie_str = _dict_to_cookie_str(cookie_dict)
+    save_cookies(cookie_str)
+    return cookie_str
 
 
 def save_cookies(cookie_str: str):

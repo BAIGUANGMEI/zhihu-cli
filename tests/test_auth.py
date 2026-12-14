@@ -181,3 +181,147 @@ class TestRenderQrHalfBlocks:
         ]
         result = _render_qr_half_blocks(matrix)
         assert isinstance(result, str)
+
+
+# ── browser_login ──────────────────────────────────────────────────────────────
+
+
+class TestBrowserLogin:
+    def test_missing_playwright_raises_install_hint(self, monkeypatch):
+        import builtins
+
+        import pytest
+
+        from zhihu_cli.auth import browser_login
+        from zhihu_cli.exceptions import LoginError
+
+        real_import = builtins.__import__
+
+        def _fake_import(name, *args, **kwargs):
+            if name.startswith("playwright"):
+                raise ImportError("No module named 'playwright'")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", _fake_import)
+        with pytest.raises(LoginError, match=r"pyzhihu-cli\[browser\]"):
+            browser_login()
+
+    def test_browser_login_falls_back_channel_and_saves_cookies(
+        self, tmp_config_dir, monkeypatch
+    ):
+        import sys
+        import types
+        from unittest.mock import MagicMock
+
+        from zhihu_cli.auth import browser_login
+
+        _, cookie_file = tmp_config_dir
+
+        page = MagicMock()
+        page.is_closed.return_value = False
+        context = MagicMock()
+        context.new_page.return_value = page
+        context.cookies.side_effect = [
+            [{"name": "_xsrf", "value": "x1"}],
+            [
+                {"name": "z_c0", "value": "zc0_ok"},
+                {"name": "_xsrf", "value": "x1"},
+                {"name": "d_c0", "value": "dc0_ok"},
+            ],
+        ]
+        browser = MagicMock()
+        browser.new_context.return_value = context
+
+        pw = MagicMock()
+        # First channel ("chrome") fails; second channel ("msedge") succeeds
+        pw.chromium.launch.side_effect = [RuntimeError("chrome not found"), browser]
+        pw_cm = MagicMock()
+        pw_cm.__enter__.return_value = pw
+        pw_cm.__exit__.return_value = False
+
+        fake_sync_api = types.ModuleType("playwright.sync_api")
+        fake_sync_api.sync_playwright = MagicMock(return_value=pw_cm)
+        fake_pw_pkg = types.ModuleType("playwright")
+        monkeypatch.setitem(sys.modules, "playwright", fake_pw_pkg)
+        monkeypatch.setitem(sys.modules, "playwright.sync_api", fake_sync_api)
+
+        result = browser_login(timeout=5, poll_interval=0)
+
+        assert "z_c0=zc0_ok" in result
+        assert cookie_file.exists()
+        saved = json.loads(cookie_file.read_text(encoding="utf-8"))["cookies"]
+        assert saved == {"z_c0": "zc0_ok", "_xsrf": "x1", "d_c0": "dc0_ok"}
+        assert pw.chromium.launch.call_args_list[0].kwargs == {
+            "headless": False,
+            "channel": "chrome",
+        }
+        assert pw.chromium.launch.call_args_list[1].kwargs == {
+            "headless": False,
+            "channel": "msedge",
+        }
+        browser.close.assert_called_once()
+
+    def test_browser_login_window_closed_cancels_cleanly(self, monkeypatch):
+        import sys
+        import types
+        from unittest.mock import MagicMock
+
+        import pytest
+
+        from zhihu_cli.auth import browser_login
+        from zhihu_cli.exceptions import LoginError
+
+        page = MagicMock()
+        page.is_closed.return_value = True
+        context = MagicMock()
+        context.new_page.return_value = page
+        browser = MagicMock()
+        browser.new_context.return_value = context
+
+        pw = MagicMock()
+        pw.chromium.launch.return_value = browser
+        pw_cm = MagicMock()
+        pw_cm.__enter__.return_value = pw
+        pw_cm.__exit__.return_value = False
+
+        fake_sync_api = types.ModuleType("playwright.sync_api")
+        fake_sync_api.sync_playwright = MagicMock(return_value=pw_cm)
+        monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+        monkeypatch.setitem(sys.modules, "playwright.sync_api", fake_sync_api)
+
+        with pytest.raises(LoginError, match="已取消"):
+            browser_login(timeout=5, poll_interval=0)
+        browser.close.assert_called_once()
+
+    def test_browser_login_timeout_closes_browser(self, monkeypatch):
+        import sys
+        import types
+        from unittest.mock import MagicMock
+
+        import pytest
+
+        from zhihu_cli.auth import browser_login
+        from zhihu_cli.exceptions import LoginError
+
+        page = MagicMock()
+        page.is_closed.return_value = False
+        context = MagicMock()
+        context.new_page.return_value = page
+        context.cookies.return_value = []
+        browser = MagicMock()
+        browser.new_context.return_value = context
+
+        pw = MagicMock()
+        pw.chromium.launch.return_value = browser
+        pw_cm = MagicMock()
+        pw_cm.__enter__.return_value = pw
+        pw_cm.__exit__.return_value = False
+
+        fake_sync_api = types.ModuleType("playwright.sync_api")
+        fake_sync_api.sync_playwright = MagicMock(return_value=pw_cm)
+        monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+        monkeypatch.setitem(sys.modules, "playwright.sync_api", fake_sync_api)
+
+        with pytest.raises(LoginError, match="超时"):
+            browser_login(timeout=0, poll_interval=0)
+        browser.close.assert_called_once()

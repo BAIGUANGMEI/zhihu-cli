@@ -9,6 +9,7 @@ import click
 from click.core import ParameterSource
 
 from ..auth import (
+    browser_login,
     clear_cookies,
     cookie_str_to_dict,
     get_cookie_string,
@@ -56,20 +57,29 @@ def _verify_cookies(cookie_dict: dict) -> bool | None:
 
 
 @click.command()
-@click.option("--qrcode", is_flag=True, help="Use QR code to login")
+@click.option("--qrcode", is_flag=True, help="Use terminal QR code to login")
+@click.option(
+    "--browser",
+    is_flag=True,
+    help="Open a visible Chrome/Edge window for QR login (requires pyzhihu-cli[browser])",
+)
 @click.option("--cookie", "cookie_str", default=None, help="Provide cookie string directly")
 @click.pass_context
-def login(ctx: click.Context, qrcode: bool, cookie_str: str | None):
+def login(ctx: click.Context, qrcode: bool, browser: bool, cookie_str: str | None):
     """Authenticate with Zhihu.
 
     \b
     Methods:
-      --qrcode   Scan QR code with Zhihu app (recommended)
+      --browser  Open visible browser for QR code login (recommended on desktop)
+      --qrcode   Scan QR code in terminal (for headless / OpenClaw)
       --cookie   Paste cookie string (must contain z_c0, _xsrf, d_c0)
     """
     cookie_provided = (
         ctx.get_parameter_source("cookie_str") == ParameterSource.COMMANDLINE
     )
+    selected_modes = sum([bool(qrcode), bool(browser), bool(cookie_provided)])
+    if selected_modes > 1:
+        raise click.UsageError("Use only one of --browser, --qrcode, or --cookie.")
 
     if cookie_provided:
         parsed = cookie_str_to_dict(cookie_str or "")
@@ -81,6 +91,22 @@ def login(ctx: click.Context, qrcode: bool, cookie_str: str | None):
             sys.exit(1)
         save_cookies("; ".join(f"{k}={v}" for k, v in parsed.items()))
         print_success("Cookie saved")
+        return
+
+    if browser:
+        print_info("Launching browser QR code login…")
+        try:
+            cookie = browser_login()
+            cookie_dict = cookie_str_to_dict(cookie)
+            verify_result = _verify_cookies(cookie_dict)
+            if verify_result is False:
+                clear_cookies()
+                print_error("Login completed but session is invalid — please retry")
+                sys.exit(1)
+            print_success("Login successful — cookie saved")
+        except Exception as e:
+            print_error(f"Login failed: {e}")
+            sys.exit(1)
         return
 
     if not qrcode:

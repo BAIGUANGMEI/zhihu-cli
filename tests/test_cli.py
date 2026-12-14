@@ -99,6 +99,24 @@ class TestLoginCommand:
         assert result.exit_code == 0
         assert "Cookie saved" in result.output
 
+    def test_login_browser_success(self, runner, tmp_config_dir):
+        with (
+            patch(
+                "zhihu_cli.commands.auth.browser_login",
+                return_value="z_c0=a; _xsrf=b; d_c0=c",
+            ) as mock_browser,
+            patch("zhihu_cli.commands.auth._verify_cookies", return_value=True),
+        ):
+            result = runner.invoke(cli, ["login", "--browser"])
+        assert result.exit_code == 0
+        assert "Login successful" in result.output
+        mock_browser.assert_called_once()
+
+    def test_login_mutually_exclusive_flags(self, runner):
+        result = runner.invoke(cli, ["login", "--browser", "--qrcode"])
+        assert result.exit_code != 0
+        assert "only one" in result.output.lower()
+
     def test_login_with_invalid_cookie(self, runner, tmp_config_dir):
         result = runner.invoke(cli, ["login", "--cookie", "_xsrf=only_this"])
         assert result.exit_code == 1

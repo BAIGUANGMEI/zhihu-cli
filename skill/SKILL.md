@@ -17,7 +17,7 @@ tags:
 - **已安装**：`zhihu` 在 PATH 中（`uv tool install pyzhihu-cli` / `pipx install pyzhihu-cli` / `pip install pyzhihu-cli`）。
 - **路径**：配置与二维码路径 — **Linux/macOS**：`~/.zhihu-cli/`（如 `~/.zhihu-cli/cookies.json`、`~/.zhihu-cli/login_qrcode.png`）；**Windows**：`%USERPROFILE%\.zhihu-cli\`（如 `%USERPROFILE%\.zhihu-cli\cookies.json`、`%USERPROFILE%\.zhihu-cli\login_qrcode.png`）。
 - **配置**：登录态存于上述 `cookies.json`；**不得将 Cookie 上传或写入对话/日志**。
-- **登录方式**：仅两种 — **扫码** `zhihu login --qrcode`、**粘贴 Cookie** `zhihu login --cookie "z_c0=...; _xsrf=...; d_c0=..."`。
+- **登录方式**：三种 — **可见浏览器扫码** `zhihu login --browser`（桌面推荐，需 `pyzhihu-cli[browser]`，可规避终端 40352 风控）、**终端扫码** `zhihu login --qrcode`、**粘贴 Cookie** `zhihu login --cookie "z_c0=...; _xsrf=...; d_c0=..."`。
 - **扫码时**：二维码会生成到上述路径的 `login_qrcode.png`。若用 OpenClaw 发给用户，须先**复制到 OpenClaw 工作目录的 media 文件夹**再 `openclaw message send --media <media 路径>`。
 
 ---
@@ -62,7 +62,7 @@ tags:
 
 | 诉求 | 命令 |
 |------|------|
-| 登录 / 扫码登录 | `zhihu login --qrcode` |
+| 登录 / 扫码登录 | `zhihu login --browser`（桌面推荐，需 `[browser]`）或 `zhihu login --qrcode`（终端扫码） |
 | Cookie 登录 | `zhihu login --cookie "z_c0=...; _xsrf=...; d_c0=..."` |
 | 重新登录 / 换号 | 中断当前进程 → `zhihu login --qrcode` |
 | 检查登录 | `zhihu status`；看资料 `zhihu whoami [--json]` |
