@@ -75,6 +75,33 @@ class TestClientGet:
         assert headers["x-zse-93"] == "101_3_3.0"
         assert headers["x-zse-96"].startswith("2.0_")
 
+    @pytest.mark.parametrize(
+        "bad_json",
+        [
+            ["not", "a", "dict"],
+            {"error": None},
+            {"error": "plain string"},
+        ],
+    )
+    def test_403_malformed_error_body_does_not_crash(self, client, bad_json):
+        resp = _make_response(403, json_data=bad_json)
+        with patch.object(client._session, "get", return_value=resp) as mock_get:
+            with pytest.raises(LoginError):
+                client._get("https://www.zhihu.com/api/v4/questions/1")
+        assert mock_get.call_count == 1
+
+    def test_403_signed_retry_still_403_raises_login_error(self, client):
+        unsigned = _make_response(
+            403, json_data={"error": {"code": 10003, "message": "请求参数异常"}},
+        )
+        still_403 = _make_response(403, json_data={"error": {"code": 10003}})
+        with patch.object(
+            client._session, "get", side_effect=[unsigned, still_403],
+        ) as mock_get:
+            with pytest.raises(LoginError):
+                client._get("https://www.zhihu.com/api/v4/questions/1")
+        assert mock_get.call_count == 2
+
     def test_500_raises_data_fetch_error(self, client):
         with patch.object(
             client._session, "get",

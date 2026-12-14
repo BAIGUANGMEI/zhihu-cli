@@ -37,3 +37,13 @@ class TestSignUrl:
 
     def test_zse93_constant(self):
         assert ZSE93 == "101_3_3.0"
+
+    def test_relative_path_matches_full_url(self):
+        full = "https://www.zhihu.com/api/v4/topics/19550828/feeds/essence?offset=0&limit=5"
+        rel = "/api/v4/topics/19550828/feeds/essence?offset=0&limit=5"
+        assert sign_url(rel, DC0) == sign_url(full, DC0)
+
+    def test_bare_origin_does_not_fail(self):
+        sig = sign_url("https://www.zhihu.com", DC0)
+        assert sig == sign_url("/", DC0)
+        assert sig.startswith("2.0_")

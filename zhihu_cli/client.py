@@ -100,8 +100,13 @@ class ZhihuClient:
     def _needs_signature(resp: requests.Response) -> bool:
         """Return True if Zhihu rejected the request for a missing signature."""
         try:
-            error = resp.json().get("error", {})
+            payload = resp.json()
         except ValueError:
+            return False
+        if not isinstance(payload, dict):
+            return False
+        error = payload.get("error")
+        if not isinstance(error, dict):
             return False
         return (
             error.get("code") == 10003

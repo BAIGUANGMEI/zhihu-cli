@@ -57,14 +57,15 @@ def search(query: str, search_type: str, limit: int, answers: int, as_json: bool
             return
 
         # 跳过知乎插入的推广/AI 卡片（如 ai_zhida），它们没有标题和 ID
-        data = [
-            item for item in data
-            if isinstance(item.get("object"), dict)
-            and any(
-                item["object"].get(key)
-                for key in ("title", "name", "id")
+        def _has_displayable_object(item: object) -> bool:
+            if not isinstance(item, dict):
+                return False
+            obj = item.get("object") if "object" in item else item
+            return isinstance(obj, dict) and any(
+                obj.get(key) for key in ("title", "name", "id")
             )
-        ]
+
+        data = [item for item in data if _has_displayable_object(item)]
 
         if not data:
             print_info(f'No results for "{query}"')
@@ -475,19 +476,24 @@ def topic(topic_id: int, as_json: bool):
             seen: set[str] = set()
             i = 0
             for item in q_data:
+                if not isinstance(item, dict):
+                    continue
                 # topic feeds 可能直接返回问题，也可能返回热门回答（问题在 target.question）
-                target = item.get("target", item)
+                raw_target = item.get("target")
+                target = raw_target if isinstance(raw_target, dict) else item
                 if target.get("type") == "answer":
-                    question = target.get("question") or {}
+                    raw_question = target.get("question")
+                    question = raw_question if isinstance(raw_question, dict) else {}
                 else:
                     question = target
                 q_title = strip_html(question.get("title") or "—")
                 if q_title == "—":
                     continue
-                q_id = str(question.get("id", ""))
-                if q_id in seen:
+                q_id = str(question.get("id") or "")
+                dedup_key = f"id:{q_id}" if q_id else f"title:{q_title}"
+                if dedup_key in seen:
                     continue
-                seen.add(q_id)
+                seen.add(dedup_key)
                 i += 1
                 answer_count = question.get("answer_count")
                 q_answers = (
@@ -496,7 +502,8 @@ def topic(topic_id: int, as_json: bool):
                 )
                 table.add_row(str(i), q_title, q_answers)
 
-            console.print()
-            console.print(table)
+            if i > 0:
+                console.print()
+                console.print(table)
 
         console.print()

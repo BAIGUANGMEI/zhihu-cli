@@ -164,6 +164,22 @@ class TestSearchCommand:
             assert result.exit_code == 0
             assert "No results" in result.output
 
+    def test_search_filters_empty_promo_cards(self, runner, saved_cookies):
+        payload = {
+            "data": [
+                {"type": "ai_zhida", "object": {}},
+                {"type": "search_result", "object": {"id": "1", "title": "Valid Result"}},
+                {"type": "topic", "id": "2", "name": "Flat Item"},
+            ]
+        }
+        mc = _make_mock_client(search=payload)
+        with patch(_CLIENT_PATCH, return_value=mc):
+            result = runner.invoke(cli, ["search", "Python"])
+            assert result.exit_code == 0
+            assert "Valid Result" in result.output
+            assert "Flat Item" in result.output
+            assert "ai_zhida" not in result.output
+
     def test_search_help(self, runner):
         result = runner.invoke(cli, ["search", "--help"])
         assert result.exit_code == 0
@@ -350,6 +366,62 @@ class TestAskCommand:
         with patch(_CLIENT_PATCH, return_value=mc):
             result = runner.invoke(cli, ["ask", "Q"])
             assert result.exit_code != 0
+
+    def test_ask_auto_appends_question_mark(self, runner, saved_cookies):
+        mc = _make_mock_client(create_question={"id": 101})
+        with patch(_CLIENT_PATCH, return_value=mc):
+            result = runner.invoke(cli, ["ask", "Python 好用吗"])
+            assert result.exit_code == 0
+            mc.create_question.assert_called_once()
+            assert mc.create_question.call_args.kwargs["title"] == "Python 好用吗？"
+
+    def test_ask_preserves_existing_question_mark(self, runner, saved_cookies):
+        mc = _make_mock_client(create_question={"id": 102})
+        with patch(_CLIENT_PATCH, return_value=mc):
+            result = runner.invoke(cli, ["ask", "Why Python?"])
+            assert result.exit_code == 0
+            assert mc.create_question.call_args.kwargs["title"] == "Why Python?"
+
+
+class TestTopicCommand:
+    def test_topic_dedups_answers_and_preserves_idless_questions(
+        self, runner, saved_cookies
+    ):
+        topic_detail = {
+            "name": "Python",
+            "introduction": "Intro",
+            "followers_count": 100,
+            "questions_count": 50,
+        }
+        hot_questions = {
+            "data": [
+                {
+                    "target": {
+                        "type": "answer",
+                        "question": {"id": 1, "title": "Q1", "answer_count": 10},
+                    }
+                },
+                {
+                    "target": {
+                        "type": "answer",
+                        "question": {"id": 1, "title": "Q1", "answer_count": 10},
+                    }
+                },
+                {"title": "Untitled-ID-A"},
+                {"title": "Untitled-ID-B"},
+                {"title": ""},
+            ]
+        }
+        mc = _make_mock_client(
+            get_topic=topic_detail,
+            get_topic_hot_questions=hot_questions,
+        )
+        with patch(_CLIENT_PATCH, return_value=mc):
+            result = runner.invoke(cli, ["topic", "19552832"])
+            assert result.exit_code == 0
+            assert result.output.count("Q1") == 1
+            assert "Untitled-ID-A" in result.output
+            assert "Untitled-ID-B" in result.output
 
 
 class TestPinCommand:

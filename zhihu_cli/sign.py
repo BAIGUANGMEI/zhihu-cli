@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import hashlib
 import urllib.parse
-from typing import Optional
 
 ZSE93 = "101_3_3.0"
 
@@ -95,7 +94,7 @@ def _x_blocks(data: bytes, iv: bytes) -> bytes:
     out = bytearray()
     for off in range(0, len(data), 16):
         block = data[off:off + 16]
-        mixed = bytes(a ^ b for a, b in zip(block, iv))
+        mixed = bytes(a ^ b for a, b in zip(block, iv, strict=True))
         iv = _r_block(mixed)
         out += iv
     return bytes(out)
@@ -137,18 +136,23 @@ def _encrypt_v4(text: str) -> str:
     return _custom_encode(cipher)
 
 
-def sign_url(url: str, d_c0: str, body: Optional[str] = None) -> str:
+def sign_url(url: str, d_c0: str, body: str | None = None) -> str:
     """Return the ``x-zse-96`` header value for ``url``.
 
     Args:
-        url: Full request URL, including query string if any.
+        url: Full request URL or path, including query string if any.
         d_c0: The ``d_c0`` cookie value from the logged-in session.
         body: Raw request body for write requests, ``None`` for GET.
 
     Returns:
         A header value such as ``2.0_xxxx``.
     """
-    path = "/" + "/".join(url.split("//", 1)[1].split("/")[1:])
+    parsed = urllib.parse.urlsplit(url)
+    path = parsed.path or "/"
+    if not path.startswith("/"):
+        path = "/" + path
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
     parts = [ZSE93, path, d_c0]
     if body is not None:
         parts.append(body)
