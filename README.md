@@ -322,26 +322,37 @@ zhihu_cli/
 
 建议仅在可信环境中使用本工具，并妥善保管本地 Cookie 文件；通过 `zhihu logout` 可清除本地保存的登录态。
 
-## 发布到 PyPI
+## 发布到 PyPI 与 ClawHub
 
-发布前请确认 `pyproject.toml` 中 `version` 已更新（每次发布需递增）。
+### 方式一：GitHub Release 自动发布（推荐）
+
+仓库已配置 [.github/workflows/release.yml](.github/workflows/release.yml)。在 GitHub 上发布新 Release（例如 Tag `v0.2.7`）时，会自动校验版本一致性、执行 `ruff` / `pytest` / `uv build`，并并行发布到 **PyPI** 与 **ClawHub**。
+
+首次启用只需一次性配置以下两项：
+
+1. **PyPI Trusted Publishing (OIDC，免 Token)**：
+   - 打开 PyPI 项目设置：[pyzhihu-cli Publishing](https://pypi.org/manage/project/pyzhihu-cli/settings/publishing/) → **Add a new publisher** → 选择 **GitHub**：
+     - Owner：`BAIGUANGMEI`
+     - Repository：`zhihu-cli`
+     - Workflow name：`release.yml`
+     - Environment name：`pypi`
+   - 在 GitHub 仓库 `Settings → Environments` 中确认创建名为 `pypi` 的 Environment（可选配置保护规则）。
+2. **ClawHub API Token**：
+   - 登录 [clawhub.ai](https://clawhub.ai) → **Settings → API Tokens** 生成 Token（或本机登录过 `clawhub` 后运行 `clawhub token` 获取）。
+   - 在 GitHub 仓库 `Settings → Secrets and variables → Actions` 新增 Repository Secret：`CLAWHUB_TOKEN`。
+
+发布步骤：
+1. 同步更新 `pyproject.toml`、`zhihu_cli/__init__.py`、`skill/SKILL.md` 三个文件中的版本号并推送 `main`。
+2. 在 GitHub Releases 页面基于对应 Tag（如 `v0.2.7`）点击 **Publish release**，自动触发发布（也可在 Actions 页面手动触发 `workflow_dispatch` 先跑 `dry_run` 演练）。
+
+### 方式二：本地手动发布到 PyPI
 
 ```bash
-# 1. 安装构建与上传工具
-pip install build twine
-
-# 2. 在项目根目录构建（生成 dist/ 下的 wheel 与 sdist）
-python -m build
-
-# 3. 检查打包内容（可选）
-twine check dist/*
-
-# 4. 上传到 PyPI（需已配置 PyPI 账号或 token）
-twine upload dist/*
+uv build
+uv publish
 ```
 
-- 首次上传需在 [PyPI](https://pypi.org) 注册并配置 API Token；使用 token 时用户名填 `__token__`，密码填 token 值。
-- 若使用 TestPyPI 测试：`twine upload --repository testpypi dist/*`
+- 也可使用 `python -m build` + `twine upload dist/*`；使用 API Token 时用户名填 `__token__`，密码填 token 值。
 
 ## License
 

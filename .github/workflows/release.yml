@@ -1,0 +1,169 @@
+name: Release to PyPI and ClawHub
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate build and run ClawHub dry-run without publishing"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_dry_run: ${{ steps.meta.outputs.is_dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify version consistency across package, skill, and release tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import tomllib
+          from pathlib import Path
+
+          pyproject_ver = tomllib.loads(Path("pyproject.toml").read_text("utf-8"))["project"]["version"]
+          init_text = Path("zhihu_cli/__init__.py").read_text("utf-8")
+          init_match = re.search(r'^__version__\s*=\s*"([^"]+)"', init_text, re.M)
+          assert init_match, "Could not parse __version__ in zhihu_cli/__init__.py"
+          init_ver = init_match.group(1)
+
+          skill_text = Path("skill/SKILL.md").read_text("utf-8")
+          skill_match = re.search(r'^version:\s*"([^"]+)"', skill_text, re.M)
+          assert skill_match, "Could not parse version in skill/SKILL.md"
+          skill_ver = skill_match.group(1)
+
+          if not (pyproject_ver == init_ver == skill_ver):
+              raise SystemExit(
+                  f"Version mismatch: pyproject.toml={pyproject_ver}, "
+                  f"__init__.py={init_ver}, skill/SKILL.md={skill_ver}"
+              )
+
+          event_name = os.environ["EVENT_NAME"]
+          if event_name == "release":
+              tag = os.environ["RELEASE_TAG"].lstrip("v")
+              if tag != pyproject_ver:
+                  raise SystemExit(
+                      f"Release tag ({os.environ['RELEASE_TAG']}) does not match "
+                      f"package version ({pyproject_ver})"
+                  )
+              is_dry_run = "false"
+          else:
+              is_dry_run = "true" if os.environ.get("DRY_RUN_INPUT", "true") == "true" else "false"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version={pyproject_ver}\n")
+              fh.write(f"is_dry_run={is_dry_run}\n")
+          print(f"Verified version: {pyproject_ver} (dry_run={is_dry_run})")
+          PY
+
+      - name: Install dependencies
+        run: uv sync --dev
+
+      - name: Lint with ruff
+        run: uv run ruff check .
+
+      - name: Run unit tests
+        run: uv run pytest -q
+
+      - name: Build distribution packages
+        run: uv build
+
+      - name: Upload dist artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+  publish-pypi:
+    needs: verify-and-build
+    if: needs.verify-and-build.outputs.is_dry_run != 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pyzhihu-cli
+    permissions:
+      id-token: write
+    steps:
+      - name: Download dist artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+      - name: Publish package distributions to PyPI (OIDC)
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-clawhub:
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install ClawHub CLI
+        run: npm install -g clawhub
+
+      - name: Dry-run publish skill to ClawHub
+        if: needs.verify-and-build.outputs.is_dry_run == 'true'
+        env:
+          VERSION: ${{ needs.verify-and-build.outputs.version }}
+        run: |
+          clawhub skill publish ./skill \
+            --slug pyzhihu-cli \
+            --name "zhihu-cli" \
+            --version "$VERSION" \
+            --tags latest \
+            --dry-run
+
+      - name: Publish skill to ClawHub
+        if: needs.verify-and-build.outputs.is_dry_run != 'true'
+        env:
+          CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
+          VERSION: ${{ needs.verify-and-build.outputs.version }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          SOURCE_REF: ${{ github.ref_name }}
+        run: |
+          if [ -z "$CLAWHUB_TOKEN" ]; then
+            echo "::error::Missing CLAWHUB_TOKEN secret. Add it in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          clawhub login --token "$CLAWHUB_TOKEN"
+
+          CHANGELOG="${RELEASE_BODY:-Release v${VERSION}}"
+          clawhub skill publish ./skill \
+            --slug pyzhihu-cli \
+            --name "zhihu-cli" \
+            --version "$VERSION" \
+            --changelog "$CHANGELOG" \
+            --tags latest \
+            --source-repo "$SOURCE_REPO" \
+            --source-commit "$SOURCE_COMMIT" \
+            --source-ref "$SOURCE_REF" \
+            --source-path skill
