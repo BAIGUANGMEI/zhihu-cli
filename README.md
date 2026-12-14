@@ -164,6 +164,9 @@ zhihu following <url_token>
 zhihu feed
 zhihu feed --limit 5
 
+# 即使知乎接口返回更大的固定批次，CLI 仍会按 --limit 截断结果
+zhihu feed --limit 1 --json
+
 # 推荐 + 回答内容 + 评论
 zhihu feeds
 zhihu feeds -l 3          # 3 条推荐
