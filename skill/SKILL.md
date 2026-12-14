@@ -81,7 +81,7 @@ tags:
 | 只读保护 | `zhihu --readonly <子命令>` 或 `zhihu --read-only <子命令>` |
 | 收藏 / 通知 | `zhihu collections [--limit N] [--json]`；`zhihu notifications [--limit N] [--offset M] [--json]` |
 | 退出 | `zhihu logout` |
-| 版本 / 升级 | `zhihu --version`；升级见上规则 6 |
+| 版本 / 升级 | `zhihu --version`；升级见上规则 7 |
 
 ---
 

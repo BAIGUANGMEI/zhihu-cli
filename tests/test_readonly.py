@@ -49,3 +49,31 @@ def test_readonly_allows_read_only_commands(tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert "not authenticated" in result.output.lower()
     assert "read-only mode" not in result.output.lower()
+
+
+def test_readonly_blocks_ask_before_question_mark_hint():
+    """Read-only mode must reject `ask` before mutating or hinting about title."""
+    with patch("zhihu_cli.commands.interact._get_client") as get_client:
+        result = CliRunner().invoke(cli, ["--readonly", "ask", "没有问号的标题"])
+
+    assert result.exit_code != 0
+    assert "read-only mode" in result.output.lower()
+    assert "自动补充" not in result.output
+    get_client.assert_not_called()
+
+
+def test_readonly_allows_collections_query(saved_cookies):
+    """Read-only mode must still allow read commands in interact.py."""
+    from unittest.mock import MagicMock
+
+    client = MagicMock()
+    client.__enter__ = MagicMock(return_value=client)
+    client.__exit__ = MagicMock(return_value=False)
+    client.get_collections.return_value = {"data": []}
+
+    with patch("zhihu_cli.client.ZhihuClient", return_value=client):
+        result = CliRunner().invoke(cli, ["--readonly", "collections", "--json"])
+
+    assert result.exit_code == 0
+    assert '"data": []' in result.output
+    client.get_collections.assert_called_once()
