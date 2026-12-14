@@ -31,6 +31,7 @@ from .config import (
     ZHIHU_ZHUANLAN_API,
 )
 from .exceptions import DataFetchError, LoginError
+from .sign import ZSE93, sign_url
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,17 @@ class ZhihuClient:
         except requests.RequestException as e:
             raise DataFetchError(f"Request failed: {e}") from e
 
+        # Some endpoints (question/topic detail, topic feeds) require the
+        # x-zse-96 signature and answer with 403 code 10003 without it.
+        if resp.status_code == 403 and self._needs_signature(resp):
+            headers = self._signature_headers(url, params)
+            try:
+                resp = self._session.get(
+                    url, params=params, headers=headers, timeout=DEFAULT_TIMEOUT,
+                )
+            except requests.RequestException as e:
+                raise DataFetchError(f"Request failed: {e}") from e
+
         if resp.status_code == 401:
             raise LoginError("Session expired or not logged in")
         if resp.status_code == 403:
@@ -83,6 +95,26 @@ class ZhihuClient:
             return resp.json()
         except ValueError as e:
             raise DataFetchError(f"Invalid JSON response: {e}") from e
+
+    @staticmethod
+    def _needs_signature(resp: requests.Response) -> bool:
+        """Return True if Zhihu rejected the request for a missing signature."""
+        try:
+            error = resp.json().get("error", {})
+        except ValueError:
+            return False
+        return (
+            error.get("code") == 10003
+            or "请求参数异常" in str(error.get("message", ""))
+        )
+
+    def _signature_headers(
+        self, url: str, params: dict | None = None
+    ) -> dict[str, str]:
+        """Build x-zse-93 / x-zse-96 headers for a GET request."""
+        full_url = requests.Request("GET", url, params=params).prepare().url or url
+        d_c0 = self._session.cookies.get("d_c0") or ""
+        return {"x-zse-93": ZSE93, "x-zse-96": sign_url(full_url, d_c0)}
 
     # ===== Self Info =====
 
@@ -478,7 +510,7 @@ class ZhihuClient:
                 f"OSS upload failed ({resp.status_code}): {resp.text[:200]}"
             )
 
-    def _poll_image(self, image_id: str, max_attempts: int = 15,
+    def _poll_image(self, image_id: str, max_attempts: int = 60,
                     interval: float = 2.0) -> dict:
         """Poll image status until processing completes."""
         import time

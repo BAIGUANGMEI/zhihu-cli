@@ -60,6 +60,21 @@ class TestClientGet:
             with pytest.raises(LoginError):
                 client._get("https://example.com")
 
+    def test_403_missing_signature_retries_signed(self, client):
+        unsigned = _make_response(
+            403, json_data={"error": {"code": 10003, "message": "请求参数异常"}},
+        )
+        signed_ok = _make_response(200, json_data={"ok": True})
+        with patch.object(
+            client._session, "get", side_effect=[unsigned, signed_ok],
+        ) as mock_get:
+            result = client._get("https://www.zhihu.com/api/v4/questions/1")
+        assert result == {"ok": True}
+        assert mock_get.call_count == 2
+        headers = mock_get.call_args_list[1].kwargs["headers"]
+        assert headers["x-zse-93"] == "101_3_3.0"
+        assert headers["x-zse-96"].startswith("2.0_")
+
     def test_500_raises_data_fetch_error(self, client):
         with patch.object(
             client._session, "get",
@@ -737,7 +752,10 @@ class TestCreatePinWithImages:
             assert payload["data"]["title"]["title"] == "My title"
             assert "hybrid" in payload["data"]
             assert "Body content" in payload["data"]["hybrid"]["html"]
-            assert payload["data"]["hybrid"]["textLength"] == 12
+            assert (
+                payload["data"]["hybrid"]["textLength"]
+                == len("My title") + len("Body content")
+            )
 
     def test_without_images_uses_content_publish(self, client):
         """Pin without images uses content/publish (draft + publish), no media."""

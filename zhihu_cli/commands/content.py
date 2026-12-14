@@ -56,6 +56,16 @@ def search(query: str, search_type: str, limit: int, answers: int, as_json: bool
             click.echo(json.dumps(results, indent=2, ensure_ascii=False))
             return
 
+        # 跳过知乎插入的推广/AI 卡片（如 ai_zhida），它们没有标题和 ID
+        data = [
+            item for item in data
+            if isinstance(item.get("object"), dict)
+            and any(
+                item["object"].get(key)
+                for key in ("title", "name", "id")
+            )
+        ]
+
         if not data:
             print_info(f'No results for "{query}"')
             return
@@ -462,9 +472,28 @@ def topic(topic_id: int, as_json: bool):
             table.add_column("Question", ratio=1)
             table.add_column("Answers", width=10, justify="right")
 
-            for i, item in enumerate(q_data, 1):
-                q_title = strip_html(item.get("title", "—"))
-                q_answers = format_count(item.get("answer_count", 0))
+            seen: set[str] = set()
+            i = 0
+            for item in q_data:
+                # topic feeds 可能直接返回问题，也可能返回热门回答（问题在 target.question）
+                target = item.get("target", item)
+                if target.get("type") == "answer":
+                    question = target.get("question") or {}
+                else:
+                    question = target
+                q_title = strip_html(question.get("title") or "—")
+                if q_title == "—":
+                    continue
+                q_id = str(question.get("id", ""))
+                if q_id in seen:
+                    continue
+                seen.add(q_id)
+                i += 1
+                answer_count = question.get("answer_count")
+                q_answers = (
+                    format_count(answer_count)
+                    if answer_count is not None else "—"
+                )
                 table.add_row(str(i), q_title, q_answers)
 
             console.print()
