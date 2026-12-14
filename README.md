@@ -1,5 +1,3 @@
-
-
 # zhihu-cli
 
 [![PyPI version](https://img.shields.io/pypi/v/pyzhihu-cli?label=PyPI)](https://pypi.org/project/pyzhihu-cli/)
