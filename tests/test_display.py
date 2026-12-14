@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from io import StringIO
-
-from rich.console import Console
 from rich.table import Table
 
 from zhihu_cli.display import (
     ZHIHU_THEME,
+    escape_markup,
     format_count,
     format_stats_line,
     make_kv_table,
@@ -16,7 +14,6 @@ from zhihu_cli.display import (
     strip_html,
     truncate,
 )
-
 
 # ── strip_html ─────────────────────────────────────────────────────────────────
 
@@ -48,6 +45,25 @@ class TestStripHtml:
 
     def test_self_closing_tags(self):
         assert strip_html("line1<br/>line2") == "line1line2"
+
+    def test_pin_block_list_content(self):
+        blocks = [
+            {"type": "text", "content": "<p>第一段 &amp; 测试</p>"},
+            {"type": "image", "url": "https://pic.zhimg.com/abc.jpg"},
+            {"type": "link", "title": "参考链接", "url": "https://example.com"},
+        ]
+        assert strip_html(blocks) == "第一段 & 测试\n参考链接"
+
+    def test_empty_list_and_dict(self):
+        assert strip_html([]) == ""
+        assert strip_html({}) == ""
+        assert strip_html({"type": "text", "content": "<b>ok</b>"}) == "ok"
+
+    def test_escape_markup_preserves_brackets(self):
+        from rich.markup import render
+
+        raw = "[pin] 想法 [酷] [bold]字面量[/bold]"
+        assert render(escape_markup(raw)).plain == raw
 
 
 # ── format_count ───────────────────────────────────────────────────────────────

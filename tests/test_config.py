@@ -51,3 +51,7 @@ class TestConfigConstants:
     def test_default_user_agent_is_chromium(self):
         assert "Chrome" in DEFAULT_USER_AGENT
         assert "Mozilla" in DEFAULT_USER_AGENT
+
+    def test_accept_language_prefers_zh_cn(self):
+        headers = get_browser_headers()
+        assert headers["Accept-Language"].startswith("zh-CN")

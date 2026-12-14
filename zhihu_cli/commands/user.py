@@ -4,33 +4,19 @@ from __future__ import annotations
 
 import json
 import sys
-from contextlib import contextmanager
 
 import click
 
-from ..auth import cookie_str_to_dict, get_cookie_string
 from ..display import (
     console,
     format_count,
-    format_stats_line,
     make_kv_table,
     make_table,
     print_error,
     print_info,
     strip_html,
 )
-
-
-@contextmanager
-def _get_client():
-    from ..client import ZhihuClient
-
-    cookie = get_cookie_string()
-    if not cookie:
-        print_error("Not authenticated — run [bold]zhihu login[/bold]")
-        sys.exit(1)
-    with ZhihuClient(cookie_str_to_dict(cookie)) as client:
-        yield client
+from ._common import get_client as _get_client
 
 
 @click.command()

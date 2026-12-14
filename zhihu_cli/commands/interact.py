@@ -1,17 +1,17 @@
-"""Interaction commands: vote, follow-question, ask, pin, collections, notifications."""
+"""Interaction commands: vote, follow, publish, delete, collections, notifications."""
 
 from __future__ import annotations
 
 import json
 import sys
-from contextlib import contextmanager
 from urllib.parse import parse_qs, urlparse
 
 import click
 
-from ..auth import cookie_str_to_dict, get_cookie_string
+from ..client import COMMENT_TARGET_PLURALS
 from ..display import (
     console,
+    escape_markup,
     format_count,
     make_table,
     print_error,
@@ -21,28 +21,22 @@ from ..display import (
     print_warning,
     strip_html,
 )
+from ._common import ensure_writable as _ensure_writable
+from ._common import get_client as _get_client
+from ._common import load_text_input, parse_entity_id
+
+_QUESTION_URL_PATTERNS = (r"zhihu\.com/question/(\d+)",)
+_TARGET_URL_PATTERNS: dict[str, tuple[str, ...]] = {
+    "answer": (r"zhihu\.com/question/\d+/answer/(\d+)", r"zhihu\.com/answer/(\d+)"),
+    "article": (r"zhuanlan\.zhihu\.com/p/(\d+)", r"zhihu\.com/api/v4/articles/(\d+)"),
+}
 
 
-@contextmanager
-def _get_client():
-    from ..client import ZhihuClient
-
-    cookie = get_cookie_string()
-    if not cookie:
-        print_error("Not authenticated — run [bold]zhihu login[/bold]")
-        sys.exit(1)
-    with ZhihuClient(cookie_str_to_dict(cookie)) as client:
-        yield client
-
-
-def _ensure_writable(action: str) -> None:
-    """Reject remote mutations when the root command requested read-only mode."""
-    context = click.get_current_context(silent=True)
-    root_options = context.find_root().obj if context else None
-    if root_options and root_options.get("readonly"):
-        raise click.UsageError(
-            f"read-only mode blocks {action}; no request was sent",
-        )
+def _resolve_execution_mode(dry_run: bool, execute: bool) -> bool:
+    """Validate --dry-run / --execute flags and return True only when executing."""
+    if dry_run and execute:
+        raise click.UsageError("Use either --dry-run or --execute, not both.")
+    return execute
 
 
 @click.command()
@@ -376,4 +370,122 @@ def delete_article_cmd(article_id: str, skip_confirm: bool):
                 sys.exit(1)
         except Exception as e:
             print_error(f"Delete failed: {e}")
+            sys.exit(1)
+
+
+@click.command("answer-post")
+@click.argument("question_ref")
+@click.option("--content", default=None, help="Answer text or HTML content")
+@click.option(
+    "--file", "file_path", default=None,
+    help="Read answer content from a local UTF-8 file",
+)
+@click.option("--dry-run", is_flag=True, help="Preview without publishing (default)")
+@click.option("--execute", is_flag=True, help="Actually publish the answer to Zhihu")
+def answer_post(
+    question_ref: str,
+    content: str | None,
+    file_path: str | None,
+    dry_run: bool,
+    execute: bool,
+):
+    """Post an answer to a question (preview-only unless --execute is passed)."""
+    should_execute = _resolve_execution_mode(dry_run, execute)
+    if should_execute:
+        _ensure_writable("posting an answer")
+
+    question_id = parse_entity_id(
+        question_ref,
+        entity_name="question",
+        url_patterns=_QUESTION_URL_PATTERNS,
+    )
+    body = load_text_input(content, file_path)
+
+    if not should_execute:
+        print_info(f"Dry-run preview — no request sent (question {question_id})")
+        console.print(f"  Target: https://www.zhihu.com/question/{question_id}")
+        console.print(f"  Length: {len(body)} chars")
+        console.print(f"  Preview: {escape_markup(body[:200])}")
+        print_hint("Re-run with [bold]--execute[/bold] to publish this answer.")
+        return
+
+    with _get_client() as client:
+        try:
+            result = client.create_answer(question_id, body)
+            aid = result.get("id", "")
+            if aid:
+                print_success(
+                    f"Answer published!  ID: [bold]{aid}[/bold]\n"
+                    f"  https://www.zhihu.com/question/{question_id}/answer/{aid}"
+                )
+            else:
+                print_warning("Answer may have been published but no ID returned")
+        except Exception as e:
+            print_error(f"Failed to publish answer: {e}")
+            sys.exit(1)
+
+
+@click.command()
+@click.argument("target_type", type=click.Choice(sorted(COMMENT_TARGET_PLURALS)))
+@click.argument("target_ref")
+@click.option("--content", default=None, help="Comment text content")
+@click.option(
+    "--file", "file_path", default=None,
+    help="Read comment text from a local UTF-8 file",
+)
+@click.option(
+    "--reply-to", "reply_to", default=None,
+    help="Optional parent comment ID to reply to",
+)
+@click.option("--dry-run", is_flag=True, help="Preview without publishing (default)")
+@click.option("--execute", is_flag=True, help="Actually post the comment to Zhihu")
+def comment(
+    target_type: str,
+    target_ref: str,
+    content: str | None,
+    file_path: str | None,
+    reply_to: str | None,
+    dry_run: bool,
+    execute: bool,
+):
+    """Post a comment on an answer or article (preview-only unless --execute)."""
+    should_execute = _resolve_execution_mode(dry_run, execute)
+    if should_execute:
+        _ensure_writable(f"commenting on {target_type}")
+
+    target_id = parse_entity_id(
+        target_ref,
+        entity_name=target_type,
+        url_patterns=_TARGET_URL_PATTERNS.get(target_type, ()),
+    )
+    if reply_to is not None and not reply_to.strip().isdigit():
+        raise click.BadParameter(
+            f"Invalid comment ID: {reply_to!r}", param_hint="--reply-to",
+        )
+    body = load_text_input(content, file_path)
+
+    if not should_execute:
+        print_info(f"Dry-run preview — no request sent ({target_type} {target_id})")
+        if reply_to:
+            console.print(f"  Reply to comment: {reply_to.strip()}")
+        console.print(f"  Length: {len(body)} chars")
+        console.print(f"  Preview: {escape_markup(body[:200])}")
+        print_hint("Re-run with [bold]--execute[/bold] to post this comment.")
+        return
+
+    with _get_client() as client:
+        try:
+            result = client.create_comment(
+                target_type,
+                target_id,
+                body,
+                reply_comment_id=reply_to.strip() if reply_to else None,
+            )
+            cid = result.get("id", "")
+            if cid:
+                print_success(f"Comment posted!  ID: [bold]{cid}[/bold]")
+            else:
+                print_warning("Comment may have been posted but no ID returned")
+        except Exception as e:
+            print_error(f"Failed to post comment: {e}")
             sys.exit(1)

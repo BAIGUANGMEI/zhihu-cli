@@ -8,7 +8,6 @@ import pytest
 import requests
 
 from zhihu_cli.client import ZhihuClient
-from zhihu_cli.config import DEFAULT_TIMEOUT, ZHIHU_API_V4, ZHIHU_CONTENT_DRAFTS_URL, ZHIHU_CONTENT_PUBLISH_URL
 from zhihu_cli.exceptions import DataFetchError, LoginError
 
 
@@ -757,7 +756,7 @@ class TestCreatePinWithImages:
     }
 
     def test_with_images_uses_content_publish(self, client):
-        """Pin with images uses /content/publish endpoint; payload has title + hybrid like question."""
+        """Pin with images uses /content/publish with title + hybrid payload."""
         draft_resp = _make_response(200, json_data={
             "data": {"content_id": "draft_p1"},
         })

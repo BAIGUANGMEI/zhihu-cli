@@ -8,11 +8,23 @@ import click
 
 from . import __version__
 from .commands.auth import login, logout, status, whoami
-from .commands.content import answer, answers, feed, feeds, hot, question, search, topic
+from .commands.content import (
+    answer,
+    answers,
+    feed,
+    feeds,
+    hot,
+    question,
+    read_article,
+    search,
+    topic,
+)
 from .commands.interact import (
+    answer_post,
     article,
     ask,
     collections,
+    comment,
     delete_article_cmd,
     delete_pin,
     delete_question,
@@ -60,6 +72,7 @@ cli.add_command(hot)
 cli.add_command(question)
 cli.add_command(answers)
 cli.add_command(answer)
+cli.add_command(read_article)
 cli.add_command(feed)
 cli.add_command(feeds)
 cli.add_command(topic)
@@ -77,6 +90,8 @@ cli.add_command(follow_question)
 cli.add_command(ask)
 cli.add_command(pin)
 cli.add_command(article)
+cli.add_command(answer_post)
+cli.add_command(comment)
 cli.add_command(delete_question)
 cli.add_command(delete_pin)
 cli.add_command(delete_article_cmd)

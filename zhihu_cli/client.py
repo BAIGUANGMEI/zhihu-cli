@@ -22,18 +22,24 @@ from PIL import Image
 
 from .config import (
     DEFAULT_TIMEOUT,
-    get_browser_headers,
     ZHIHU_API_V4,
     ZHIHU_CONTENT_DRAFTS_URL,
     ZHIHU_CONTENT_PUBLISH_URL,
     ZHIHU_IMAGE_API,
     ZHIHU_OSS_UPLOAD_URL,
     ZHIHU_ZHUANLAN_API,
+    get_browser_headers,
 )
-from .exceptions import DataFetchError, LoginError
+from .exceptions import DataFetchError, LoginError, ReadOnlyError
 from .sign import ZSE93, sign_url
 
 logger = logging.getLogger(__name__)
+
+# Supported target types for comment_v5 API (extensible mapping)
+COMMENT_TARGET_PLURALS: dict[str, str] = {
+    "answer": "answers",
+    "article": "articles",
+}
 
 
 class ZhihuClient:
@@ -42,7 +48,8 @@ class ZhihuClient:
     Uses cookie authentication to access Zhihu's V4 API.
     """
 
-    def __init__(self, cookie_dict: dict):
+    def __init__(self, cookie_dict: dict, *, readonly: bool = False):
+        self._readonly = readonly
         self._session = requests.Session()
         self._session.headers.update(get_browser_headers())
         for name, value in cookie_dict.items():
@@ -51,6 +58,13 @@ class ZhihuClient:
         xsrf = cookie_dict.get("_xsrf", "")
         if xsrf:
             self._session.headers["x-xsrftoken"] = xsrf
+
+    def _ensure_writable(self, action: str) -> None:
+        """Defense-in-depth guard blocking remote mutations when readonly=True."""
+        if self._readonly:
+            raise ReadOnlyError(
+                f"Read-only mode blocks {action}; no request was sent"
+            )
 
     def __enter__(self):
         return self
@@ -114,12 +128,65 @@ class ZhihuClient:
         )
 
     def _signature_headers(
-        self, url: str, params: dict | None = None
+        self,
+        url: str,
+        params: dict | None = None,
+        body: str | None = None,
     ) -> dict[str, str]:
-        """Build x-zse-93 / x-zse-96 headers for a GET request."""
+        """Build x-zse-93 / x-zse-96 headers for a GET or POST request."""
         full_url = requests.Request("GET", url, params=params).prepare().url or url
         d_c0 = self._session.cookies.get("d_c0") or ""
-        return {"x-zse-93": ZSE93, "x-zse-96": sign_url(full_url, d_c0)}
+        return {"x-zse-93": ZSE93, "x-zse-96": sign_url(full_url, d_c0, body=body)}
+
+    def _post_json(
+        self,
+        url: str,
+        payload: dict[str, Any],
+        *,
+        action: str,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """POST JSON payload with read-only guard and x-zse-96 403 retry."""
+        self._ensure_writable(action)
+        raw_body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        headers: dict[str, str] = {"Content-Type": "application/json; charset=utf-8"}
+        if extra_headers:
+            headers.update(extra_headers)
+        try:
+            resp = self._session.post(
+                url,
+                data=raw_body.encode("utf-8"),
+                headers=headers,
+                timeout=DEFAULT_TIMEOUT,
+            )
+        except requests.RequestException as e:
+            raise DataFetchError(f"{action} failed: {e}") from e
+
+        if resp.status_code == 403 and self._needs_signature(resp):
+            signed_headers = {**headers, **self._signature_headers(url, body=raw_body)}
+            try:
+                resp = self._session.post(
+                    url,
+                    data=raw_body.encode("utf-8"),
+                    headers=signed_headers,
+                    timeout=DEFAULT_TIMEOUT,
+                )
+            except requests.RequestException as e:
+                raise DataFetchError(f"{action} failed: {e}") from e
+
+        if resp.status_code == 401:
+            raise LoginError("Session expired or not logged in")
+        if resp.status_code == 403:
+            raise LoginError(f"Access denied while {action} — check login status")
+        if resp.status_code not in (200, 201):
+            raise DataFetchError(
+                f"{action} failed ({resp.status_code}): {resp.text[:200]}"
+            )
+        try:
+            data = resp.json()
+            return data if isinstance(data, dict) else {"data": data}
+        except ValueError:
+            return {}
 
     # ===== Self Info =====
 
@@ -234,7 +301,7 @@ class ZhihuClient:
         """Get user profile by url_token.
 
         Args:
-            url_token: The user's URL token (e.g., 'excited-vibe' from zhihu.com/people/excited-vibe).
+            url_token: The user's URL token (from zhihu.com/people/<url_token>).
         """
         url = f"{ZHIHU_API_V4}/members/{url_token}"
         params = {
@@ -351,6 +418,41 @@ class ZhihuClient:
         params = {"offset": offset, "limit": limit}
         return self._get(url, params=params)
 
+    # ===== Article Detail (专栏文章) =====
+
+    def get_article(self, article_id: str) -> dict:
+        """Get a Zhuanlan article's details and body content."""
+        url = f"{ZHIHU_API_V4}/articles/{article_id}"
+        params = {
+            "include": (
+                "title,content,excerpt,voteup_count,comment_count,"
+                "created,updated,author,topics"
+            ),
+        }
+        try:
+            result = self._get(url, params=params)
+        except DataFetchError:
+            fallback_url = f"{ZHIHU_ZHUANLAN_API}/articles/{article_id}"
+            result = self._get(fallback_url)
+        return result if isinstance(result, dict) else {}
+
+    def get_article_comments(
+        self,
+        article_id: str,
+        offset: int = 0,
+        limit: int = 20,
+        order: str = "normal",
+    ) -> dict:
+        """Get comments on a Zhuanlan article."""
+        url = f"{ZHIHU_API_V4}/articles/{article_id}/comments"
+        params = {
+            "offset": offset,
+            "limit": limit,
+            "order": order,
+            "status": "open",
+        }
+        return self._get(url, params=params)
+
     # ===== Comments =====
 
     def get_answer_comments(self, answer_id: str,
@@ -377,6 +479,7 @@ class ZhihuClient:
 
     def vote_up(self, answer_id: str) -> bool:
         """Vote up an answer."""
+        self._ensure_writable("voting")
         url = f"{ZHIHU_API_V4}/answers/{answer_id}/voters"
         try:
             resp = self._session.post(url, json={"type": "up"}, timeout=DEFAULT_TIMEOUT)
@@ -387,6 +490,7 @@ class ZhihuClient:
 
     def vote_neutral(self, answer_id: str) -> bool:
         """Cancel vote on an answer."""
+        self._ensure_writable("cancelling vote")
         url = f"{ZHIHU_API_V4}/answers/{answer_id}/voters"
         try:
             resp = self._session.post(url, json={"type": "neutral"}, timeout=DEFAULT_TIMEOUT)
@@ -399,6 +503,7 @@ class ZhihuClient:
 
     def follow_question(self, question_id: str) -> bool:
         """Follow a question."""
+        self._ensure_writable("following questions")
         url = f"{ZHIHU_API_V4}/questions/{question_id}/followers"
         try:
             resp = self._session.post(url, timeout=DEFAULT_TIMEOUT)
@@ -409,6 +514,7 @@ class ZhihuClient:
 
     def unfollow_question(self, question_id: str) -> bool:
         """Unfollow a question."""
+        self._ensure_writable("unfollowing questions")
         url = f"{ZHIHU_API_V4}/questions/{question_id}/followers"
         try:
             resp = self._session.delete(url, timeout=DEFAULT_TIMEOUT)
@@ -432,6 +538,7 @@ class ZhihuClient:
         Returns:
             Dict with keys: src, original_src, watermark, watermark_src.
         """
+        self._ensure_writable("uploading an image")
         path = Path(file_path)
         if not path.is_file():
             raise DataFetchError(f"Image file not found: {file_path}")
@@ -518,7 +625,6 @@ class ZhihuClient:
     def _poll_image(self, image_id: str, max_attempts: int = 60,
                     interval: float = 2.0) -> dict:
         """Poll image status until processing completes."""
-        import time
         for _ in range(max_attempts):
             try:
                 resp = self._session.get(
@@ -565,6 +671,7 @@ class ZhihuClient:
 
     def _create_content_draft(self, action: str) -> str:
         """Create a content draft and return the content_id."""
+        self._ensure_writable(f"creating {action} draft")
         try:
             resp = self._session.post(
                 ZHIHU_CONTENT_DRAFTS_URL, json={"action": action},
@@ -586,6 +693,7 @@ class ZhihuClient:
 
     def _content_publish(self, payload: dict) -> dict:
         """Post to the unified content/publish endpoint."""
+        self._ensure_writable("publishing content")
         headers = {"x-requested-with": "fetch"}
         try:
             resp = self._session.post(
@@ -633,6 +741,7 @@ class ZhihuClient:
         Returns:
             API response dict (contains question id on success).
         """
+        self._ensure_writable("posting a question")
         if image_infos:
             html = detail + self._build_img_html(image_infos)
             payload = {
@@ -732,7 +841,8 @@ class ZhihuClient:
             }
             for info in image_infos
         ]
-        html = content + self._build_img_html(image_infos) if content else self._build_img_html(image_infos)
+        img_html = self._build_img_html(image_infos)
+        html = content + img_html if content else img_html
         payload = {
             "action": "pin",
             "data": {
@@ -769,6 +879,7 @@ class ZhihuClient:
         Returns:
             API response dict (contains article id on success).
         """
+        self._ensure_writable("publishing an article")
         if image_infos:
             html = content + self._build_img_html(image_infos)
             draft_id = self._create_content_draft("article")
@@ -848,6 +959,64 @@ class ZhihuClient:
         except ValueError:
             return {}
 
+    # ===== Create Answer & Comment =====
+
+    @staticmethod
+    def _format_answer_html(content: str) -> str:
+        """Wrap plain text paragraphs into HTML <p> tags unless HTML is already provided."""
+        stripped = content.strip()
+        if "<p" in stripped or "<div" in stripped or "<br" in stripped:
+            return stripped
+        paragraphs = [line.strip() for line in stripped.splitlines() if line.strip()]
+        return "".join(f"<p>{p}</p>" for p in paragraphs)
+
+    def create_answer(
+        self,
+        question_id: str,
+        content: str,
+        *,
+        comment_permission: str = "all",
+    ) -> dict:
+        """Publish a new answer to a question."""
+        url = f"{ZHIHU_API_V4}/questions/{question_id}/answers"
+        payload: dict[str, Any] = {
+            "content": self._format_answer_html(content),
+            "comment_permission": comment_permission,
+            "reshipment_settings": "allowed",
+        }
+        return self._post_json(
+            url,
+            payload,
+            action="posting an answer",
+            extra_headers={"Referer": f"https://www.zhihu.com/question/{question_id}"},
+        )
+
+    def create_comment(
+        self,
+        target_type: str,
+        target_id: str,
+        content: str,
+        *,
+        reply_comment_id: str | None = None,
+    ) -> dict:
+        """Publish a comment on an answer or article (or reply to a comment)."""
+        plural = COMMENT_TARGET_PLURALS.get(target_type)
+        if not plural:
+            supported = ", ".join(sorted(COMMENT_TARGET_PLURALS))
+            raise ValueError(
+                f"Unsupported comment target type: {target_type!r} (expected one of: {supported})"
+            )
+        if reply_comment_id:
+            url = f"{ZHIHU_API_V4}/comment_v5/comment/{reply_comment_id}/child_comment"
+            payload: dict[str, Any] = {
+                "content": content.strip(),
+                "reply_comment_id": str(reply_comment_id),
+            }
+        else:
+            url = f"{ZHIHU_API_V4}/comment_v5/{plural}/{target_id}/root_comment"
+            payload = {"content": content.strip()}
+        return self._post_json(url, payload, action=f"commenting on {target_type}")
+
     # ===== Delete Own Content =====
 
     def delete_question(self, question_id: str) -> bool:
@@ -855,6 +1024,7 @@ class ZhihuClient:
 
         Returns True if the server accepted the delete (200/204).
         """
+        self._ensure_writable("deleting a question")
         url = f"{ZHIHU_API_V4}/questions/{question_id}"
         try:
             resp = self._session.delete(url, timeout=DEFAULT_TIMEOUT)
@@ -871,6 +1041,7 @@ class ZhihuClient:
 
         Returns True if the server accepted the delete (200/204).
         """
+        self._ensure_writable("deleting a pin")
         url = f"{ZHIHU_API_V4}/pins/{pin_id}"
         try:
             resp = self._session.delete(url, timeout=DEFAULT_TIMEOUT)
@@ -887,6 +1058,7 @@ class ZhihuClient:
 
         Returns True if the server accepted the delete (200/204).
         """
+        self._ensure_writable("deleting an article")
         base = ZHIHU_ZHUANLAN_API
         url = f"{base}/articles/{article_id}"
         try:

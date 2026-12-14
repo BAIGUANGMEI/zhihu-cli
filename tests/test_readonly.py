@@ -77,3 +77,42 @@ def test_readonly_allows_collections_query(saved_cookies):
     assert result.exit_code == 0
     assert '"data": []' in result.output
     client.get_collections.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("method_name", "args"),
+    [
+        ("vote_up", ("123",)),
+        ("vote_neutral", ("123",)),
+        ("follow_question", ("123",)),
+        ("unfollow_question", ("123",)),
+        ("upload_image", ("/nonexistent.jpg",)),
+        ("create_question", ("Title?",)),
+        ("create_pin", ("Title",)),
+        ("create_article", ("Title", "Body")),
+        ("create_answer", ("123", "Body")),
+        ("create_comment", ("answer", "123", "Nice")),
+        ("delete_question", ("123",)),
+        ("delete_pin", ("123",)),
+        ("delete_article", ("123",)),
+    ],
+)
+def test_client_readonly_defense_in_depth_blocks_mutations(method_name, args):
+    """ZhihuClient(readonly=True) must block every remote write without HTTP calls."""
+    from zhihu_cli.client import ZhihuClient
+    from zhihu_cli.exceptions import ReadOnlyError
+
+    client = ZhihuClient({"z_c0": "tok", "_xsrf": "xsrf", "d_c0": "dc0"}, readonly=True)
+    with (
+        patch.object(client._session, "post") as mock_post,
+        patch.object(client._session, "delete") as mock_delete,
+        patch.object(client._session, "put") as mock_put,
+        patch.object(client._session, "patch") as mock_patch,
+    ):
+        with pytest.raises(ReadOnlyError):
+            getattr(client, method_name)(*args)
+
+    mock_post.assert_not_called()
+    mock_delete.assert_not_called()
+    mock_put.assert_not_called()
+    mock_patch.assert_not_called()

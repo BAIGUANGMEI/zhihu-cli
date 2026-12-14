@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import re
 from html import unescape
+from typing import Any
 
 from rich.console import Console
+from rich.markup import escape as _rich_escape
 from rich.panel import Panel
 from rich.table import Table
-from rich.text import Text
 from rich.theme import Theme
 
 # ── Theme ──────────────────────────────────────────────────────────────────────
@@ -87,11 +88,40 @@ def print_hint(msg: str):
 
 # ── Text utilities ─────────────────────────────────────────────────────────────
 
-def strip_html(text: str) -> str:
-    """Remove HTML tags and unescape entities."""
-    if not text:
+def escape_markup(text: str) -> str:
+    """Escape Rich markup brackets in untrusted/dynamic text."""
+    return _rich_escape(text)
+
+
+def _extract_raw_text(value: Any) -> str:
+    """Recursively flatten Zhihu HTML strings or structured pin content blocks."""
+    if not value:
         return ""
-    clean = re.sub(r"<[^>]+>", "", text)
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        parts = [_extract_raw_text(item) for item in value]
+        return "\n".join(part for part in parts if part)
+    if isinstance(value, dict):
+        block_type = value.get("type")
+        if block_type == "image":
+            return ""
+        for key in ("content", "text", "own_text", "title"):
+            val = value.get(key)
+            if val:
+                extracted = _extract_raw_text(val)
+                if extracted:
+                    return extracted
+        return ""
+    return str(value)
+
+
+def strip_html(text: Any) -> str:
+    """Remove HTML tags and unescape entities from strings or structured blocks."""
+    raw = _extract_raw_text(text)
+    if not raw:
+        return ""
+    clean = re.sub(r"<[^>]+>", "", raw)
     return unescape(clean).strip()
 
 

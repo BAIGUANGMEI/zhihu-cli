@@ -1,37 +1,29 @@
-"""Content browsing commands: search, hot, question, answer, feed, topic."""
+"""Content browsing commands: search, hot, question, answer, read-article, feed, topic."""
 
 from __future__ import annotations
 
 import json
 import sys
-from contextlib import contextmanager
 
 import click
 
-from ..auth import cookie_str_to_dict, get_cookie_string
 from ..display import (
     console,
+    escape_markup,
     format_count,
     format_stats_line,
     make_table,
     print_error,
-    print_hint,
     print_info,
     strip_html,
 )
+from ._common import get_client as _get_client
+from ._common import parse_entity_id
 
-
-@contextmanager
-def _get_client():
-    """Create an authenticated ZhihuClient."""
-    from ..client import ZhihuClient
-
-    cookie = get_cookie_string()
-    if not cookie:
-        print_error("Not authenticated — run [bold]zhihu login[/bold]")
-        sys.exit(1)
-    with ZhihuClient(cookie_str_to_dict(cookie)) as client:
-        yield client
+_ARTICLE_URL_PATTERNS = (
+    r"zhuanlan\.zhihu\.com/p/(\d+)",
+    r"zhihu\.com/api/v4/articles/(\d+)",
+)
 
 
 def _limit_feed_data(results: dict, limit: int) -> list:
@@ -84,14 +76,16 @@ def search(query: str, search_type: str, limit: int, answers: int, as_json: bool
             title = strip_html(obj.get("title", obj.get("name", "—")))
 
             console.print()
-            console.print(f"[title]  {idx}. [{item_type}] {title}  [/title]")
-            console.print(f"  [dim]ID: {item_id}[/dim]")
+            console.print(
+                f"[title]  {idx}. {escape_markup(f'[{item_type}] {title}')}  [/title]"
+            )
+            console.print(f"  [dim]ID: {escape_markup(item_id)}[/dim]")
 
             # pick useful info snippet
             if "follower_count" in obj:
                 console.print(f"  {format_count(obj['follower_count'])} followers")
             elif "excerpt" in obj:
-                console.print(f"  {strip_html(obj['excerpt'])}")
+                console.print(f"  {escape_markup(strip_html(obj['excerpt']))}")
             elif "answer_count" in obj:
                 console.print(f"  {format_count(obj['answer_count'])} answers")
 
@@ -108,11 +102,14 @@ def search(query: str, search_type: str, limit: int, answers: int, as_json: bool
 
                 if ans_data:
                     for a in ans_data:
-                        a_author = a.get("author", {}).get("name", "—")
-                        a_content = strip_html(a.get("excerpt", a.get("content", "")))
+                        a_author = escape_markup(a.get("author", {}).get("name", "—"))
+                        a_content = escape_markup(
+                            strip_html(a.get("excerpt", a.get("content", "")))
+                        )
                         a_upvotes = format_count(a.get("voteup_count", 0))
                         console.print(
-                            f"    [dim]{a_author}:[/dim] {a_content}  [dim]{a_upvotes} upvotes[/dim]"
+                            f"    [dim]{a_author}:[/dim] {a_content}"
+                            f"  [dim]{a_upvotes} upvotes[/dim]"
                         )
 
         console.print()
@@ -151,8 +148,8 @@ def hot(limit: int, answers: int, as_json: bool):
                 heat = format_count(pv) + " views" if pv else "—"
 
             console.print()
-            console.print(f"[title]  {idx}. {title}  [/title]")
-            console.print(f"  [dim]{heat}[/dim]")
+            console.print(f"[title]  {idx}. {escape_markup(title)}  [/title]")
+            console.print(f"  [dim]{escape_markup(heat)}[/dim]")
 
             if answers > 0 and q_id:
                 try:
@@ -165,11 +162,14 @@ def hot(limit: int, answers: int, as_json: bool):
 
                 if ans_data:
                     for a in ans_data:
-                        a_author = a.get("author", {}).get("name", "—")
-                        a_excerpt = strip_html(a.get("excerpt", a.get("content", "")))
+                        a_author = escape_markup(a.get("author", {}).get("name", "—"))
+                        a_excerpt = escape_markup(
+                            strip_html(a.get("excerpt", a.get("content", "")))
+                        )
                         a_upvotes = format_count(a.get("voteup_count", 0))
                         console.print(
-                            f"    [dim]{a_author}:[/dim] {a_excerpt}  [dim]{a_upvotes} upvotes[/dim]"
+                            f"    [dim]{a_author}:[/dim] {a_excerpt}"
+                            f"  [dim]{a_upvotes} upvotes[/dim]"
                         )
                 else:
                     console.print("    [dim]No answers[/dim]")
@@ -197,10 +197,10 @@ def question(question_id: int, as_json: bool):
         detail = strip_html(q.get("detail", "—"))
 
         console.print()
-        console.print(f"[title]  {title}  [/title]")
+        console.print(f"[title]  {escape_markup(title)}  [/title]")
         console.print()
         if detail and detail != "—":
-            console.print(detail)
+            console.print(escape_markup(detail))
             console.print()
 
         stats = format_stats_line({
@@ -276,9 +276,9 @@ def answer(answer_id: int, as_json: bool, comments: bool, limit: int):
         content = strip_html(ans.get("content", "—"))
 
         console.print()
-        console.print(f"[title]  Answer by {author}  [/title]")
+        console.print(f"[title]  Answer by {escape_markup(author)}  [/title]")
         console.print()
-        console.print(content)
+        console.print(escape_markup(content))
         console.print()
 
         stats = format_stats_line({
@@ -318,7 +318,7 @@ def answer(answer_id: int, as_json: bool, comments: bool, limit: int):
                 return
 
             for i, c in enumerate(c_data, 1):
-                c_content = strip_html(c.get("content", ""))
+                c_content = escape_markup(strip_html(c.get("content", "")))
                 c_likes = format_count(c.get("vote_count", 0))
                 console.print(f"  [dim]{i}.[/dim] {c_content}  [dim]{c_likes} likes[/dim]")
             console.print()
@@ -372,7 +372,10 @@ def feed(limit: int, as_json: bool):
 
 @click.command()
 @click.option("-l", "--limit", default=6, help="Number of feed items", show_default=True)
-@click.option("-c", "--comment-limit", default=10, help="Comments per item (0=hide)", show_default=True)
+@click.option(
+    "-c", "--comment-limit", default=10,
+    help="Comments per item (0=hide)", show_default=True,
+)
 def feeds(limit: int, comment_limit: int):
     """Show recommended feed with comments (推荐+评论)."""
     with _get_client() as client:
@@ -394,15 +397,18 @@ def feeds(limit: int, comment_limit: int):
             title = strip_html(
                 target.get("title", "")
                 or target.get("question", {}).get("title", "")
-                or strip_html(target.get("excerpt", "—"))
-            )
+                or target.get("excerpt_title", "")
+                or target.get("excerpt", "")
+            ) or "—"
             author = target.get("author", {}).get("name", "—")
 
             console.print()
             console.print(
-                f"[title]  {idx}. [{item_type}] {title}  [/title]"
+                f"[title]  {idx}. {escape_markup(f'[{item_type}] {title}')}  [/title]"
             )
-            console.print(f"  [dim]ID: {item_id}  Author: {author}[/dim]")
+            console.print(
+                f"  [dim]ID: {escape_markup(item_id)}  Author: {escape_markup(author)}[/dim]"
+            )
 
             if item_type == "answer":
                 try:
@@ -414,7 +420,7 @@ def feeds(limit: int, comment_limit: int):
                 content = strip_html(target.get("content", target.get("excerpt", "")))
 
             if content:
-                console.print(f"  {content}")
+                console.print(f"  {escape_markup(content)}")
 
             if comment_limit > 0 and item_type == "answer":
                 try:
@@ -425,7 +431,7 @@ def feeds(limit: int, comment_limit: int):
 
                 if c_data:
                     for i, c in enumerate(c_data, 1):
-                        c_content = strip_html(c.get("content", ""))
+                        c_content = escape_markup(strip_html(c.get("content", "")))
                         c_likes = format_count(c.get("vote_count", 0))
                         console.print(
                             f"    [dim]{i}.[/dim] {c_content}  [dim]{c_likes} likes[/dim]"
@@ -456,10 +462,10 @@ def topic(topic_id: int, as_json: bool):
         intro = strip_html(t.get("introduction", ""))
 
         console.print()
-        console.print(f"[title]  # {name}  [/title]")
+        console.print(f"[title]  # {escape_markup(name)}  [/title]")
         if intro:
             console.print()
-            console.print(intro)
+            console.print(escape_markup(intro))
 
         stats = format_stats_line({
             "Followers": t.get("followers_count", 0),
@@ -515,3 +521,79 @@ def topic(topic_id: int, as_json: bool):
                 console.print(table)
 
         console.print()
+
+
+@click.command("read-article")
+@click.argument("article_ref")
+@click.option("--json", "as_json", is_flag=True, help="Output raw JSON")
+@click.option("-c", "--comments", is_flag=True, help="Show comments")
+@click.option("-l", "--limit", default=0, help="Number of comments (0=all)", show_default=True)
+def read_article(article_ref: str, as_json: bool, comments: bool, limit: int):
+    """Read a Zhihu Zhuanlan article by ID or URL (查看专栏文章)."""
+    article_id = parse_entity_id(
+        article_ref,
+        entity_name="article",
+        url_patterns=_ARTICLE_URL_PATTERNS,
+    )
+    with _get_client() as client:
+        try:
+            art = client.get_article(article_id)
+        except Exception as e:
+            print_error(f"Failed to fetch article: {e}")
+            sys.exit(1)
+
+        if as_json:
+            click.echo(json.dumps(art, indent=2, ensure_ascii=False))
+            return
+
+        title = strip_html(art.get("title", "—")) or "—"
+        author = (art.get("author") or {}).get("name", "Anonymous")
+        content = strip_html(art.get("content", art.get("excerpt", "—"))) or "—"
+
+        console.print()
+        console.print(f"[title]  {escape_markup(title)}  [/title]")
+        console.print(f"  [dim]Author: {escape_markup(author)}  ID: {article_id}[/dim]")
+        console.print()
+        console.print(escape_markup(content))
+        console.print()
+
+        stats = format_stats_line({
+            "Upvotes": art.get("voteup_count", 0),
+            "Comments": art.get("comment_count", 0),
+        })
+        console.print(stats)
+        console.print()
+
+        if comments:
+            try:
+                if limit <= 0:
+                    all_comments = []
+                    offset = 0
+                    page_size = 20
+                    while True:
+                        result = client.get_article_comments(
+                            article_id, offset=offset, limit=page_size,
+                        )
+                        c_data = result.get("data", [])
+                        all_comments.extend(c_data)
+                        paging = result.get("paging", {})
+                        if paging.get("is_end", True) or not c_data:
+                            break
+                        offset += len(c_data)
+                    c_data = all_comments
+                else:
+                    result = client.get_article_comments(article_id, limit=limit)
+                    c_data = result.get("data", [])
+            except Exception as e:
+                print_error(f"Failed to fetch comments: {e}")
+                return
+
+            if not c_data:
+                print_info("No comments")
+                return
+
+            for i, c in enumerate(c_data, 1):
+                c_content = escape_markup(strip_html(c.get("content", "")))
+                c_likes = format_count(c.get("vote_count", c.get("like_count", 0)))
+                console.print(f"  [dim]{i}.[/dim] {c_content}  [dim]{c_likes} likes[/dim]")
+            console.print()

@@ -45,7 +45,7 @@ def get_browser_headers() -> dict[str, str]:
     return {
         "User-Agent": DEFAULT_USER_AGENT,
         "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "en-US,en;q=0.9",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         "Referer": f"{ZHIHU_BASE_URL}/",
         "sec-ch-ua": (
             f'"Not:A-Brand";v="99", '
