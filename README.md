@@ -5,7 +5,9 @@
 [![PyPI - License](https://img.shields.io/pypi/l/pyzhihu-cli)](https://pypi.org/project/pyzhihu-cli/)
 [![ClawHub](https://img.shields.io/badge/ClawHub-install-E65100)](https://clawhub.ai/BAIGUANGMEI/pyzhihu-cli)
 
-知乎命令行工具 — 在终端搜索问题、查看回答、发布提问、发布想法、发布文章(图文混合，富文本支持)、浏览热榜
+知乎命令行工具 — 在终端搜索问题、查看回答与专栏文章、发布提问/想法/文章/回答/评论、浏览热榜
+
+> **声明**：本项目为独立维护的社区开源项目（`pyzhihu-cli`），并非知乎官方出品。
 
 ## 功能
 
@@ -13,8 +15,8 @@
 - **搜索** — 按关键词搜索问题、回答、文章
 - **热榜** — 查看知乎热榜及热门回答
 - **问题** — 查看问题详情及回答
-- **回答** — 查看回答详情及评论（支持 `--comments` 显示评论，`--limit` 控制数量，默认全部）
-- **发布** — 发布提问、发布想法、发布文章（图文混合，富文本支持）
+- **回答 / 专栏文章** — 查看回答与专栏文章详情及评论（支持直接传入专栏链接、`--comments` 与 `--limit`）
+- **发布** — 发布提问、想法、文章（图文混合，富文本支持），以及默认预览保护的发布回答（`answer-post`）与评论（`comment`）
 - **用户** — 查看用户资料、回答、文章、关注/粉丝
 - **推荐** — 获取首页推荐内容（`feed` 显示列表，`feeds` 显示内容+评论）
 - **话题** — 查看话题详情及热门问题
@@ -30,12 +32,12 @@
 | 分类       | 命令                                     | 说明                           |
 |------------|------------------------------------------|--------------------------------|
 | Auth       | login, logout, status, whoami            | 登录、退出、状态检查、查看资料 |
-| Read       | search, hot, question, answers, answer   | 搜索、热榜、问题详情、回答列表、回答详情 |
+| Read       | search, hot, question, answers, answer, read-article | 搜索、热榜、问题详情、回答列表、回答详情、专栏文章 |
 | Users      | user, user-answers, user-articles        | 查看资料、回答列表、文章列表   |
 | Social     | followers, following                     | 查看粉丝、关注列表             |
 | Feed       | feed, feeds, topic                      | 推荐 Feed、推荐+评论、话题详情 |
-| Interact   | vote, follow-question                    | 赞同回答、关注问题             |
-| Create     | ask, pin, article                        | 发布提问、发布想法、发布文章（图文混合，富文本支持）     |
+| Interact   | vote, follow-question, comment           | 赞同回答、关注问题、发表评论（默认预览，需 `--execute` 发送） |
+| Create     | ask, pin, article, answer-post           | 发布提问/想法/文章（图文富文本）、发布回答（默认预览，需 `--execute`） |
 | Delete     | delete-question, delete-pin, delete-article | 删除自己的提问、想法、文章（需确认，可 -y 跳过） |
 | Safety     | --readonly, --read-only                  | 阻止发布、互动和删除，被拦截命令不发起请求 |
 | Other      | collections, notifications               | 收藏夹、通知                   |
@@ -153,6 +155,11 @@ zhihu answer <answer_id> -c
 
 # 限制评论数量
 zhihu answer <answer_id> -c -l 5
+
+# 查看专栏文章（支持文章 ID 或完整链接）
+zhihu read-article <article_id>
+zhihu read-article https://zhuanlan.zhihu.com/p/1234567890 --comments
+zhihu read-article 1234567890 --json
 ```
 
 ### 用户
@@ -227,6 +234,15 @@ zhihu ask "求推荐" -d "详情" -i photo.jpg
 zhihu pin "标题" -c "正文" -i image1.jpg -i image2.jpg
 zhihu article "标题" "内容" -i cover.jpg
 
+# 发布回答（默认仅预览，不发请求；加 --execute 才会实际发布）
+zhihu answer-post <question_id> --content "我的回答内容"
+zhihu answer-post <question_id> --file answer.txt --execute
+
+# 发表评论（支持 answer / article，默认仅预览，加 --execute 实际发布）
+zhihu comment answer <answer_id> --content "写得很好"
+zhihu comment article https://zhuanlan.zhihu.com/p/1234567890 --file comment.txt --execute
+zhihu comment answer <answer_id> --content "回复内容" --reply-to <comment_id> --execute
+
 # 删除自己发布的内容（会提示确认，加 -y 跳过确认）
 zhihu delete-question <问题ID>
 zhihu delete-pin <想法ID>
@@ -246,8 +262,8 @@ zhihu --help
 
 ## 后续开发
 
-- [ ] 发布回答
-- [ ] 发布评论
+- [x] 发布回答
+- [x] 发布评论
 - [ ] 发布视频
 
 
